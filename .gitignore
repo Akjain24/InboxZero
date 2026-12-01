@@ -1,4 +1,28 @@
+# Secrets & OAuth tokens (never commit)
+credentials.json
 /credentials.json
-/tokens/StoredCredential
+token.json
+tokens/
+.env
+*.pem
+*.key
+
+# Build outputs
+target/
+*.jar
+*.class
+
+# IDE files
 .idea/
-target
+*.iml
+.classpath
+.project
+.settings/
+
+# Frontend / Node
+node_modules/
+dist/
+
+# OS
+.DS_Store
+Thumbs.db

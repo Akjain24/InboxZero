@@ -1,0 +1,39 @@
+package com.gmailcleaner.shared;
+
+import com.google.api.services.gmail.Gmail;
+import com.google.api.services.gmail.model.BatchModifyMessagesRequest;
+import com.google.api.services.gmail.model.ListMessagesResponse;
+
+import java.io.IOException;
+import java.util.Objects;
+
+/**
+ * Production {@link GmailClient} backed by Google's official {@link Gmail} SDK.
+ */
+public class GoogleGmailClient implements GmailClient {
+
+    private static final String USER_ME = "me";
+    private final Gmail gmail;
+
+    public GoogleGmailClient(Gmail gmail) {
+        this.gmail = Objects.requireNonNull(gmail, "gmail must not be null");
+    }
+
+    @Override
+    public ListMessagesResponse listMessages(String query, int maxResults, String pageToken) throws IOException {
+        Gmail.Users.Messages.List request = gmail.users().messages()
+                .list(USER_ME)
+                .setQ(query)
+                .setMaxResults((long) maxResults);
+
+        if (pageToken != null) {
+            request.setPageToken(pageToken);
+        }
+        return request.execute();
+    }
+
+    @Override
+    public void batchModify(BatchModifyMessagesRequest request) throws IOException {
+        gmail.users().messages().batchModify(USER_ME, request).execute();
+    }
+}
