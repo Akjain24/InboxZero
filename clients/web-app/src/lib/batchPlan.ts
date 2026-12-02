@@ -1,3 +1,5 @@
+import type { AgeFilter, MailCategory } from "@/data/sampleInbox";
+
 /**
  * Constants mirrored from com.gmailcleaner.shared.BatchExecutionService
  * and com.gmailcleaner.features.markread.MarkReadService.
@@ -30,7 +32,6 @@ export function calculateBatchPlan(unreadCount: number): BatchPlan {
 
   const totalBatches = Math.ceil(safeCount / MAX_BATCH_SIZE);
   const listPages = Math.ceil(safeCount / MAX_PAGE_SIZE);
-  // Rough per-request estimate (list page + batchModify + inter-batch rate-limit pause).
   const pauseSeconds = ((totalBatches - 1) * PAUSE_BETWEEN_BATCHES_MS) / 1000;
   const requestSeconds = listPages * 0.15 + totalBatches * 0.25;
   const estimatedSeconds = Number((pauseSeconds + requestSeconds).toFixed(1));
@@ -49,6 +50,32 @@ export function getBatchSize(batchNumber: number, totalMessages: number): number
   const start = (batchNumber - 1) * MAX_BATCH_SIZE;
   if (start >= totalMessages) return 0;
   return Math.min(MAX_BATCH_SIZE, totalMessages - start);
+}
+
+/** Builds a transparent Gmail search query string from active UI filters. */
+export function buildGmailQuery(options: {
+  category: MailCategory | "All";
+  age: AgeFilter;
+  search: string;
+  excludeProtected: boolean;
+}): string {
+  const parts = [UNREAD_QUERY];
+
+  if (options.category !== "All") {
+    parts.push(`category:${options.category.toLowerCase()}`);
+  }
+  if (options.age !== "all") {
+    parts.push(`older_than:${options.age}`);
+  }
+  if (options.excludeProtected) {
+    parts.push("-is:starred");
+  }
+  const trimmed = options.search.trim();
+  if (trimmed.length > 0) {
+    parts.push(trimmed.includes(" ") ? `"${trimmed}"` : trimmed);
+  }
+
+  return parts.join(" ");
 }
 
 export function formatCount(value: number): string {

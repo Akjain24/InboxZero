@@ -7,8 +7,8 @@ export function App() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="min-h-screen bg-background text-foreground">
-        <header className="border-b border-border bg-card">
-          <div className="mx-auto flex max-w-4xl flex-col gap-2 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <header className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur-sm">
+          <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
             <div className="flex items-center gap-3">
               <div
                 aria-hidden="true"
@@ -17,23 +17,30 @@ export function App() {
                 0
               </div>
               <div>
-                <h1 className="text-base font-semibold tracking-tight text-foreground">InboxZero</h1>
+                <h1 className="text-sm font-semibold tracking-tight text-foreground sm:text-base">
+                  InboxZero
+                </h1>
                 <p className="text-xs text-muted-foreground">
-                  Bulk Gmail cleanup in controlled 1,000-message batches
+                  Header-only bulk Gmail cleanup workbench
                 </p>
               </div>
             </div>
 
-            <span className="w-fit rounded-md border border-border bg-secondary px-2.5 py-1 font-mono text-xs text-muted-foreground">
-              v1.0 · gmail.modify
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="rounded-md border border-[#0F766E]/30 bg-[#0F766E]/10 px-2.5 py-1 font-mono text-xs font-medium text-[#0F766E]">
+                Interactive Preview
+              </span>
+              <span className="rounded-md border border-border bg-secondary px-2.5 py-1 font-mono text-xs text-muted-foreground">
+                v1.0
+              </span>
+            </div>
           </div>
         </header>
 
-        <main className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
+        <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
           <Tabs defaultValue="workbench">
             <TabsList aria-label="InboxZero sections">
-              <TabsTrigger value="workbench">Workbench</TabsTrigger>
+              <TabsTrigger value="workbench">Cleanup Workbench</TabsTrigger>
               <TabsTrigger value="privacy">Privacy & Scopes</TabsTrigger>
               <TabsTrigger value="terms">Terms</TabsTrigger>
             </TabsList>

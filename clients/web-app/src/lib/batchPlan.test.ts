@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateBatchPlan, formatCount, getBatchSize } from "./batchPlan";
+import { buildGmailQuery, calculateBatchPlan, formatCount, getBatchSize } from "./batchPlan";
 
 describe("calculateBatchPlan", () => {
   it("returns zero counts when inbox is already clean", () => {
@@ -29,6 +29,19 @@ describe("getBatchSize", () => {
     expect(getBatchSize(1, 2450)).toBe(1000);
     expect(getBatchSize(3, 2450)).toBe(450);
     expect(getBatchSize(4, 2450)).toBe(0);
+  });
+});
+
+describe("buildGmailQuery", () => {
+  it("combines category, age, VIP guard, and search terms", () => {
+    expect(
+      buildGmailQuery({
+        category: "Promotions",
+        age: "90d",
+        search: "amazon",
+        excludeProtected: true,
+      })
+    ).toBe("is:unread category:promotions older_than:90d -is:starred amazon");
   });
 });
 
