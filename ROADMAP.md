@@ -5,7 +5,7 @@ Every feature is built in isolation under `src/main/java/com/gmailcleaner/featur
 | Day | Feature | Package | Status |
 |---|---|---|---|
 | **Day 0** | Modularize codebase + JUnit 5 unit tests + monorepo client folders | `shared/`, `features/markread/` | ✅ Done |
-| **Day 1** | Interactive CLI Menu + Dry-Run Preview Mode | `features/dryrun/` | ⏳ Pending |
+| **Day 1** | Interactive CLI Menu + Dry-Run Preview Mode | `features/dryrun/` | ✅ Done |
 | **Day 2** | Empty Trash & Clear Spam (+ storage freed estimate) | `features/trashspam/` | ⏳ Pending |
 | **Day 3** | Category Bulk Cleaner (Promotions / Social / Updates) | `features/category/` | ⏳ Pending |
 | **Day 4** | Age-Based Cleaner (Older than X days) | `features/agefilter/` | ⏳ Pending |

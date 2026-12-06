@@ -1,8 +1,10 @@
 package com.gmailcleaner;
 
+import com.gmailcleaner.features.dryrun.DryRunService;
+import com.gmailcleaner.features.dryrun.InteractiveMenu;
 import com.gmailcleaner.features.markread.MarkReadService;
 import com.gmailcleaner.shared.BatchExecutionService;
-import com.gmailcleaner.shared.CleanResult;
+import com.gmailcleaner.shared.GmailClient;
 import com.gmailcleaner.shared.GoogleGmailClient;
 import com.google.api.client.auth.oauth2.Credential;
 import com.google.api.client.extensions.java6.auth.oauth2.AuthorizationCodeInstalledApp;
@@ -48,16 +50,13 @@ public class GmailCleaner {
         NetHttpTransport httpTransport = GoogleNetHttpTransport.newTrustedTransport();
         Gmail service = buildGmailService(httpTransport);
 
-        BatchExecutionService batchService = new BatchExecutionService(new GoogleGmailClient(service));
+        GmailClient gmailClient = new GoogleGmailClient(service);
+        BatchExecutionService batchService = new BatchExecutionService(gmailClient);
         MarkReadService markReadService = new MarkReadService(batchService);
+        DryRunService dryRunService = new DryRunService(batchService, gmailClient);
 
-        CleanResult result = markReadService.markAllUnreadAsRead();
-        if (result.matchedCount() == 0) {
-            System.out.println("\nNo unread emails found -- inbox is already clean.\n");
-            return;
-        }
-
-        printSummary(result);
+        InteractiveMenu menu = new InteractiveMenu(System.in, System.out, dryRunService, markReadService);
+        menu.run();
     }
 
     private static Gmail buildGmailService(NetHttpTransport transport) throws Exception {
@@ -89,15 +88,6 @@ public class GmailCleaner {
     private static void printBanner() {
         System.out.println("==================================================");
         System.out.println("              InboxZero  (Java)");
-        System.out.println("==================================================");
-        System.out.println();
-    }
-
-    private static void printSummary(CleanResult result) {
-        System.out.println();
-        System.out.println("==================================================");
-        System.out.printf("Done! Marked %,d emails as read in %.1fs%n",
-                result.processedCount(), result.elapsedMs() / 1000.0);
         System.out.println("==================================================");
         System.out.println();
     }
