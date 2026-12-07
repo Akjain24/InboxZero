@@ -1,5 +1,8 @@
 import { MotionConfig } from "framer-motion";
 import { TrashSpamCleaner } from "@/components/TrashSpamCleaner";
+import { CleanupWorkbench } from "@/components/CleanupWorkbench";
+import { PrivacySection, TermsSection } from "@/components/TrustPortal";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 export function App() {
   return (
@@ -19,7 +22,7 @@ export function App() {
                   InboxZero
                 </h1>
                 <p className="text-xs text-muted-foreground">
-                  Trash &amp; Spam storage cleaner
+                  Header-only bulk Gmail cleanup workbench
                 </p>
               </div>
             </div>
@@ -29,14 +32,37 @@ export function App() {
                 Interactive Preview
               </span>
               <span className="rounded-md border border-border bg-secondary px-2.5 py-1 font-mono text-xs text-muted-foreground">
-                Day 2 · Trash &amp; Spam
+                v1.0
               </span>
             </div>
           </div>
         </header>
 
         <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-          <TrashSpamCleaner />
+          <Tabs defaultValue="workbench">
+            <TabsList aria-label="InboxZero sections">
+              <TabsTrigger value="workbench">Cleanup Workbench</TabsTrigger>
+              <TabsTrigger value="trash-spam">Trash &amp; Spam</TabsTrigger>
+              <TabsTrigger value="privacy">Privacy & Scopes</TabsTrigger>
+              <TabsTrigger value="terms">Terms</TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="workbench">
+              <CleanupWorkbench />
+            </TabsContent>
+            
+            <TabsContent value="trash-spam">
+              <TrashSpamCleaner />
+            </TabsContent>
+
+            <TabsContent value="privacy">
+              <PrivacySection />
+            </TabsContent>
+
+            <TabsContent value="terms">
+              <TermsSection />
+            </TabsContent>
+          </Tabs>
         </main>
       </div>
     </MotionConfig>

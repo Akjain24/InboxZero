@@ -2,8 +2,10 @@ package com.gmailcleaner.shared;
 
 import com.google.api.services.gmail.model.BatchModifyMessagesRequest;
 import com.google.api.services.gmail.model.ListMessagesResponse;
+import com.google.api.services.gmail.model.Message;
 
 import java.io.IOException;
+import java.util.List;
 
 /**
  * Minimal abstraction over the Gmail API for clean unit testing and future microservice isolation.
@@ -11,6 +13,8 @@ import java.io.IOException;
 public interface GmailClient {
 
     ListMessagesResponse listMessages(String query, int maxResults, String pageToken) throws IOException;
+
+    Message getMessageMetadata(String messageId, List<String> metadataHeaders) throws IOException;
 
     void batchModify(BatchModifyMessagesRequest request) throws IOException;
 }
