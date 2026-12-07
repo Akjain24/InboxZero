@@ -1,4 +1,5 @@
 import { MotionConfig } from "framer-motion";
+import { AttachmentFinder } from "@/components/AttachmentFinder";
 import { TrashSpamCleaner } from "@/components/TrashSpamCleaner";
 import { CleanupWorkbench } from "@/components/CleanupWorkbench";
 import { PrivacySection, TermsSection } from "@/components/TrustPortal";
@@ -43,6 +44,7 @@ export function App() {
             <TabsList aria-label="InboxZero sections">
               <TabsTrigger value="workbench">Cleanup Workbench</TabsTrigger>
               <TabsTrigger value="trash-spam">Trash &amp; Spam</TabsTrigger>
+              <TabsTrigger value="attachments">Heavy Attachments</TabsTrigger>
               <TabsTrigger value="privacy">Privacy & Scopes</TabsTrigger>
               <TabsTrigger value="terms">Terms</TabsTrigger>
             </TabsList>
@@ -53,6 +55,10 @@ export function App() {
             
             <TabsContent value="trash-spam">
               <TrashSpamCleaner />
+            </TabsContent>
+
+            <TabsContent value="attachments">
+              <AttachmentFinder />
             </TabsContent>
 
             <TabsContent value="privacy">
