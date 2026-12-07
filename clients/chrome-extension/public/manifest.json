@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "InboxZero: Bulk Gmail Cleaner",
+  "version": "0.1.0",
+  "description": "Header-only bulk Gmail cleanup: preview unread counts, protect VIP senders, and mark read in 1,000-ID batches.",
+  "permissions": ["identity", "storage"],
+  "host_permissions": ["https://gmail.googleapis.com/*"],
+  "action": {
+    "default_popup": "index.html",
+    "default_title": "InboxZero"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  }
+}

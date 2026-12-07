@@ -3,8 +3,10 @@ package com.gmailcleaner.shared;
 import com.google.api.services.gmail.Gmail;
 import com.google.api.services.gmail.model.BatchModifyMessagesRequest;
 import com.google.api.services.gmail.model.ListMessagesResponse;
+import com.google.api.services.gmail.model.Message;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -28,6 +30,18 @@ public class GoogleGmailClient implements GmailClient {
 
         if (pageToken != null) {
             request.setPageToken(pageToken);
+        }
+        return request.execute();
+    }
+
+    @Override
+    public Message getMessageMetadata(String messageId, List<String> metadataHeaders) throws IOException {
+        Gmail.Users.Messages.Get request = gmail.users().messages()
+                .get(USER_ME, messageId)
+                .setFormat("metadata");
+
+        if (metadataHeaders != null && !metadataHeaders.isEmpty()) {
+            request.setMetadataHeaders(metadataHeaders);
         }
         return request.execute();
     }
