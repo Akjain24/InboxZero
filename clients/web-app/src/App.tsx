@@ -1,4 +1,5 @@
 import { MotionConfig } from "framer-motion";
+import { TrashSpamCleaner } from "@/components/TrashSpamCleaner";
 import { CleanupWorkbench } from "@/components/CleanupWorkbench";
 import { PrivacySection, TermsSection } from "@/components/TrustPortal";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -41,12 +42,17 @@ export function App() {
           <Tabs defaultValue="workbench">
             <TabsList aria-label="InboxZero sections">
               <TabsTrigger value="workbench">Cleanup Workbench</TabsTrigger>
+              <TabsTrigger value="trash-spam">Trash &amp; Spam</TabsTrigger>
               <TabsTrigger value="privacy">Privacy & Scopes</TabsTrigger>
               <TabsTrigger value="terms">Terms</TabsTrigger>
             </TabsList>
 
             <TabsContent value="workbench">
               <CleanupWorkbench />
+            </TabsContent>
+            
+            <TabsContent value="trash-spam">
+              <TrashSpamCleaner />
             </TabsContent>
 
             <TabsContent value="privacy">
