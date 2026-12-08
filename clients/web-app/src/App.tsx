@@ -3,6 +3,7 @@ import { AttachmentFinder } from "@/components/AttachmentFinder";
 import { TrashSpamCleaner } from "@/components/TrashSpamCleaner";
 import { CleanupWorkbench } from "@/components/CleanupWorkbench";
 import { PrivacySection, TermsSection } from "@/components/TrustPortal";
+import { VipShield } from "@/components/VipShield";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 export function App() {
@@ -41,10 +42,11 @@ export function App() {
 
         <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
           <Tabs defaultValue="workbench">
-            <TabsList aria-label="InboxZero sections">
+            <TabsList aria-label="InboxZero sections" className="flex-wrap">
               <TabsTrigger value="workbench">Cleanup Workbench</TabsTrigger>
               <TabsTrigger value="trash-spam">Trash &amp; Spam</TabsTrigger>
               <TabsTrigger value="attachments">Heavy Attachments</TabsTrigger>
+              <TabsTrigger value="vip-shield">VIP Shield</TabsTrigger>
               <TabsTrigger value="privacy">Privacy & Scopes</TabsTrigger>
               <TabsTrigger value="terms">Terms</TabsTrigger>
             </TabsList>
@@ -59,6 +61,10 @@ export function App() {
 
             <TabsContent value="attachments">
               <AttachmentFinder />
+            </TabsContent>
+
+            <TabsContent value="vip-shield">
+              <VipShield />
             </TabsContent>
 
             <TabsContent value="privacy">
