@@ -1,5 +1,6 @@
 package com.gmailcleaner;
 
+import com.gmailcleaner.features.category.CategoryCleanerService;
 import com.gmailcleaner.features.dryrun.DryRunService;
 import com.gmailcleaner.features.dryrun.InteractiveMenu;
 import com.gmailcleaner.features.markread.MarkReadService;
@@ -54,8 +55,10 @@ public class GmailCleaner {
         BatchExecutionService batchService = new BatchExecutionService(gmailClient);
         MarkReadService markReadService = new MarkReadService(batchService);
         DryRunService dryRunService = new DryRunService(batchService, gmailClient);
+        CategoryCleanerService categoryCleanerService = new CategoryCleanerService(batchService);
 
-        InteractiveMenu menu = new InteractiveMenu(System.in, System.out, dryRunService, markReadService);
+        InteractiveMenu menu = new InteractiveMenu(
+                System.in, System.out, dryRunService, markReadService, categoryCleanerService);
         menu.run();
     }
 

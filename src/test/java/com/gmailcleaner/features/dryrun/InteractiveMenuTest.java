@@ -1,5 +1,6 @@
 package com.gmailcleaner.features.dryrun;
 
+import com.gmailcleaner.features.category.CategoryCleanerService;
 import com.gmailcleaner.features.markread.MarkReadService;
 import com.gmailcleaner.shared.BatchExecutionService;
 import com.gmailcleaner.shared.GmailClient;
@@ -38,12 +39,14 @@ class InteractiveMenuTest {
 
     private DryRunService dryRunService;
     private MarkReadService markReadService;
+    private CategoryCleanerService categoryCleanerService;
 
     @BeforeEach
     void setUp() {
         BatchExecutionService batchService = new BatchExecutionService(gmailClient, 0L);
         dryRunService = new DryRunService(batchService, gmailClient);
         markReadService = new MarkReadService(batchService);
+        categoryCleanerService = new CategoryCleanerService(batchService);
     }
 
     @Test
@@ -140,6 +143,54 @@ class InteractiveMenuTest {
 
         assertThrows(IOException.class, menu::run);
         verify(gmailClient, never()).batchModify(any());
+    }
+
+    @Test
+    void run_categoryCleanConfirmedExecutesAfterPreview() throws IOException, InterruptedException {
+        when(gmailClient.listMessages("category:promotions is:unread", BatchExecutionService.MAX_PAGE_SIZE, null))
+                .thenReturn(new ListMessagesResponse().setMessages(List.of(
+                        new Message().setId("p1"),
+                        new Message().setId("p2")
+                )));
+
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        InteractiveMenu menu = menuWithCategory("3\n1\n1\ny\n0\n", output);
+
+        menu.run();
+
+        String printed = output.toString(StandardCharsets.UTF_8);
+        assertTrue(printed.contains("Mark as read applied to 2 Promotions email(s)"));
+
+        ArgumentCaptor<BatchModifyMessagesRequest> captor =
+                ArgumentCaptor.forClass(BatchModifyMessagesRequest.class);
+        verify(gmailClient).batchModify(captor.capture());
+        assertEquals(List.of("p1", "p2"), captor.getValue().getIds());
+        assertEquals(List.of("UNREAD"), captor.getValue().getRemoveLabelIds());
+    }
+
+    @Test
+    void run_categoryCleanDeclinedCancelsWithoutModifying() throws IOException, InterruptedException {
+        when(gmailClient.listMessages("category:social in:inbox", BatchExecutionService.MAX_PAGE_SIZE, null))
+                .thenReturn(new ListMessagesResponse().setMessages(List.of(new Message().setId("s1"))));
+
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        InteractiveMenu menu = menuWithCategory("3\n2\n2\nn\n0\n", output);
+
+        menu.run();
+
+        String printed = output.toString(StandardCharsets.UTF_8);
+        assertTrue(printed.contains("Cancelled. 0 emails were modified."));
+        verify(gmailClient, never()).batchModify(any());
+    }
+
+    private InteractiveMenu menuWithCategory(String input, ByteArrayOutputStream output) {
+        return new InteractiveMenu(
+                new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)),
+                new PrintStream(output, true, StandardCharsets.UTF_8),
+                dryRunService,
+                markReadService,
+                categoryCleanerService
+        );
     }
 
     private InteractiveMenu menuForInput(String input, ByteArrayOutputStream output) {
