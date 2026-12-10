@@ -3,6 +3,7 @@ package com.gmailcleaner;
 import com.gmailcleaner.features.dryrun.DryRunService;
 import com.gmailcleaner.features.dryrun.InteractiveMenu;
 import com.gmailcleaner.features.markread.MarkReadService;
+import com.gmailcleaner.features.trashspam.TrashSpamService;
 import com.gmailcleaner.shared.BatchExecutionService;
 import com.gmailcleaner.shared.GmailClient;
 import com.gmailcleaner.shared.GoogleGmailClient;
@@ -35,7 +36,7 @@ public class GmailCleaner {
     private static final String APP_NAME = "InboxZero";
     private static final String CREDENTIALS_FILE = "credentials.json";
     private static final String TOKENS_DIR = "tokens";
-    private static final List<String> SCOPES = Collections.singletonList(GmailScopes.GMAIL_MODIFY);
+    private static final List<String> SCOPES = Collections.singletonList(GmailScopes.MAIL_GOOGLE_COM);
     private static final JsonFactory JSON_FACTORY = JacksonFactory.getDefaultInstance();
 
     public static void main(String[] args) throws Exception {
@@ -54,8 +55,10 @@ public class GmailCleaner {
         BatchExecutionService batchService = new BatchExecutionService(gmailClient);
         MarkReadService markReadService = new MarkReadService(batchService);
         DryRunService dryRunService = new DryRunService(batchService, gmailClient);
+        TrashSpamService trashSpamService = new TrashSpamService(batchService, gmailClient);
 
-        InteractiveMenu menu = new InteractiveMenu(System.in, System.out, dryRunService, markReadService);
+        InteractiveMenu menu = new InteractiveMenu(
+                System.in, System.out, dryRunService, markReadService, trashSpamService);
         menu.run();
     }
 
