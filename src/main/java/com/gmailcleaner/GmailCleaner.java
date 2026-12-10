@@ -3,6 +3,7 @@ package com.gmailcleaner;
 import com.gmailcleaner.features.dryrun.DryRunService;
 import com.gmailcleaner.features.dryrun.InteractiveMenu;
 import com.gmailcleaner.features.markread.MarkReadService;
+import com.gmailcleaner.features.whitelist.WhitelistShieldService;
 import com.gmailcleaner.shared.BatchExecutionService;
 import com.gmailcleaner.shared.GmailClient;
 import com.gmailcleaner.shared.GoogleGmailClient;
@@ -54,8 +55,10 @@ public class GmailCleaner {
         BatchExecutionService batchService = new BatchExecutionService(gmailClient);
         MarkReadService markReadService = new MarkReadService(batchService);
         DryRunService dryRunService = new DryRunService(batchService, gmailClient);
+        WhitelistShieldService whitelistShieldService = new WhitelistShieldService(batchService);
 
-        InteractiveMenu menu = new InteractiveMenu(System.in, System.out, dryRunService, markReadService);
+        InteractiveMenu menu = new InteractiveMenu(
+                System.in, System.out, dryRunService, markReadService, whitelistShieldService);
         menu.run();
     }
 
