@@ -1,5 +1,6 @@
 package com.gmailcleaner.features.dryrun;
 
+import com.gmailcleaner.features.agefilter.AgeFilterService;
 import com.gmailcleaner.features.markread.MarkReadService;
 import com.gmailcleaner.shared.BatchExecutionService;
 import com.gmailcleaner.shared.GmailClient;
@@ -38,12 +39,14 @@ class InteractiveMenuTest {
 
     private DryRunService dryRunService;
     private MarkReadService markReadService;
+    private AgeFilterService ageFilterService;
 
     @BeforeEach
     void setUp() {
         BatchExecutionService batchService = new BatchExecutionService(gmailClient, 0L);
         dryRunService = new DryRunService(batchService, gmailClient);
         markReadService = new MarkReadService(batchService);
+        ageFilterService = new AgeFilterService(batchService);
     }
 
     @Test
@@ -142,12 +145,77 @@ class InteractiveMenuTest {
         verify(gmailClient, never()).batchModify(any());
     }
 
+    @Test
+    void run_ageFilterConfirmedExecutesAfterPreview() throws IOException, InterruptedException {
+        when(gmailClient.listMessages("older_than:90d in:inbox", BatchExecutionService.MAX_PAGE_SIZE, null))
+                .thenReturn(new ListMessagesResponse().setMessages(List.of(
+                        new Message().setId("m1"),
+                        new Message().setId("m2")
+                )));
+
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        InteractiveMenu menu = menuWithAgeFilterInput("3\n90\n2\ny\n0\n", output);
+
+        menu.run();
+
+        String printed = output.toString(StandardCharsets.UTF_8);
+        assertTrue(printed.contains("matched 2 email(s) older than 90 day(s)"));
+        assertTrue(printed.contains("Archive (remove from Inbox) applied to 2 email(s) older than 90 day(s)"));
+
+        ArgumentCaptor<BatchModifyMessagesRequest> captor =
+                ArgumentCaptor.forClass(BatchModifyMessagesRequest.class);
+        verify(gmailClient).batchModify(captor.capture());
+        assertEquals(List.of("m1", "m2"), captor.getValue().getIds());
+        assertEquals(List.of("INBOX"), captor.getValue().getRemoveLabelIds());
+    }
+
+    @Test
+    void run_ageFilterDeclinedCancelsWithoutMutating() throws IOException, InterruptedException {
+        when(gmailClient.listMessages("older_than:30d", BatchExecutionService.MAX_PAGE_SIZE, null))
+                .thenReturn(new ListMessagesResponse().setMessages(List.of(new Message().setId("m1"))));
+
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        InteractiveMenu menu = menuWithAgeFilterInput("3\n30\n3\nn\n0\n", output);
+
+        menu.run();
+
+        String printed = output.toString(StandardCharsets.UTF_8);
+        assertTrue(printed.contains("Cancelled. 0 emails were modified."));
+        verify(gmailClient, never()).batchModify(any());
+    }
+
+    @Test
+    void run_ageFilterEmptyResultAndInvalidDaysDoNotMutate() throws IOException, InterruptedException {
+        when(gmailClient.listMessages("older_than:365d is:unread", BatchExecutionService.MAX_PAGE_SIZE, null))
+                .thenReturn(new ListMessagesResponse());
+
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        InteractiveMenu menu = menuWithAgeFilterInput("3\n0\n3\n365\n1\n0\n", output);
+
+        menu.run();
+
+        String printed = output.toString(StandardCharsets.UTF_8);
+        assertTrue(printed.contains("Invalid number of days"));
+        assertTrue(printed.contains("No matching emails older than 365 day(s)"));
+        verify(gmailClient, never()).batchModify(any());
+    }
+
     private InteractiveMenu menuForInput(String input, ByteArrayOutputStream output) {
         return new InteractiveMenu(
                 new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)),
                 new PrintStream(output, true, StandardCharsets.UTF_8),
                 dryRunService,
                 markReadService
+        );
+    }
+
+    private InteractiveMenu menuWithAgeFilterInput(String input, ByteArrayOutputStream output) {
+        return new InteractiveMenu(
+                new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)),
+                new PrintStream(output, true, StandardCharsets.UTF_8),
+                dryRunService,
+                markReadService,
+                ageFilterService
         );
     }
 
