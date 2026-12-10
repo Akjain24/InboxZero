@@ -3,7 +3,14 @@ package com.gmailcleaner.features.dryrun;
 import com.gmailcleaner.features.agefilter.AgeCleanAction;
 import com.gmailcleaner.features.agefilter.AgeCleanResult;
 import com.gmailcleaner.features.agefilter.AgeFilterService;
+import com.gmailcleaner.features.category.CategoryCleanAction;
+import com.gmailcleaner.features.category.CategoryCleanResult;
+import com.gmailcleaner.features.category.CategoryCleanerService;
+import com.gmailcleaner.features.category.GmailCategory;
 import com.gmailcleaner.features.markread.MarkReadService;
+import com.gmailcleaner.features.trashspam.TrashSpamResult;
+import com.gmailcleaner.features.trashspam.TrashSpamScope;
+import com.gmailcleaner.features.trashspam.TrashSpamService;
 import com.gmailcleaner.shared.CleanResult;
 
 import java.io.BufferedReader;
@@ -25,6 +32,8 @@ public class InteractiveMenu {
     private final PrintStream out;
     private final DryRunService dryRunService;
     private final MarkReadService markReadService;
+    private final TrashSpamService trashSpamService;
+    private final CategoryCleanerService categoryCleanerService;
     private final AgeFilterService ageFilterService;
 
     public InteractiveMenu(
@@ -32,7 +41,7 @@ public class InteractiveMenu {
             PrintStream out,
             DryRunService dryRunService,
             MarkReadService markReadService) {
-        this(in, out, dryRunService, markReadService, null);
+        this(in, out, dryRunService, markReadService, null, null, null);
     }
 
     public InteractiveMenu(
@@ -40,12 +49,35 @@ public class InteractiveMenu {
             PrintStream out,
             DryRunService dryRunService,
             MarkReadService markReadService,
+            TrashSpamService trashSpamService) {
+        this(in, out, dryRunService, markReadService, trashSpamService, null, null);
+    }
+
+    public InteractiveMenu(
+            InputStream in,
+            PrintStream out,
+            DryRunService dryRunService,
+            MarkReadService markReadService,
+            TrashSpamService trashSpamService,
+            CategoryCleanerService categoryCleanerService) {
+        this(in, out, dryRunService, markReadService, trashSpamService, categoryCleanerService, null);
+    }
+
+    public InteractiveMenu(
+            InputStream in,
+            PrintStream out,
+            DryRunService dryRunService,
+            MarkReadService markReadService,
+            TrashSpamService trashSpamService,
+            CategoryCleanerService categoryCleanerService,
             AgeFilterService ageFilterService) {
         Objects.requireNonNull(in, "in must not be null");
         this.reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
         this.out = Objects.requireNonNull(out, "out must not be null");
         this.dryRunService = Objects.requireNonNull(dryRunService, "dryRunService must not be null");
         this.markReadService = Objects.requireNonNull(markReadService, "markReadService must not be null");
+        this.trashSpamService = trashSpamService;
+        this.categoryCleanerService = categoryCleanerService;
         this.ageFilterService = ageFilterService;
     }
 
@@ -63,26 +95,43 @@ public class InteractiveMenu {
             switch (choice.trim()) {
                 case "1" -> handleDryRunPreview();
                 case "2" -> handleMarkAllUnreadAsRead();
-                case "3" -> handleAgeFilterClean();
+                case "3" -> handleTrashSpamCleanup();
+                case "4" -> handleCategoryClean();
+                case "5" -> handleAgeFilterClean();
                 case "0" -> {
                     out.println("Goodbye!");
                     return;
                 }
-                default -> out.printf("Invalid option. Please choose 1-%d, or 0.%n%n",
-                        ageFilterService != null ? 3 : 2);
+                default -> out.printf("Invalid option. Please choose 1-%d, or 0.%n%n", maxMenuOption());
             }
         }
+    }
+
+    private int maxMenuOption() {
+        if (ageFilterService != null) {
+            return 5;
+        }
+        if (categoryCleanerService != null) {
+            return 4;
+        }
+        return trashSpamService != null ? 3 : 2;
     }
 
     private void printMenu() {
         out.println("Choose an action:");
         out.println("  1. Dry-Run Preview (count & sample emails, no changes)");
         out.println("  2. Mark all unread emails as read (preview & confirm)");
+        if (trashSpamService != null) {
+            out.println("  3. Empty Trash & Clear Spam (preview storage & confirm)");
+        }
+        if (categoryCleanerService != null) {
+            out.println("  4. Category Bulk Cleaner (Promotions / Social / Updates)");
+        }
         if (ageFilterService != null) {
-            out.println("  3. Age-Based Cleaner (older than X days)");
+            out.println("  5. Age-Based Cleaner (older than X days)");
         }
         out.println("  0. Exit");
-        out.printf("Enter choice [0-%d]: ", ageFilterService != null ? 3 : 2);
+        out.printf("Enter choice [0-%d]: ", maxMenuOption());
     }
 
     private void handleDryRunPreview() throws IOException {
@@ -186,6 +235,108 @@ public class InteractiveMenu {
         out.println("==================================================");
         out.printf("Done! %s applied to %,d email(s) older than %,d day(s) in %.1fs%n",
                 action.displayName(), result.processedCount(), days, result.elapsedMs() / 1000.0);
+        out.println("==================================================\n");
+    }
+
+    private void handleCategoryClean() throws IOException, InterruptedException {
+        if (categoryCleanerService == null) {
+            out.println("Category cleaner is not configured.\n");
+            return;
+        }
+
+        out.println("Select category:");
+        out.println("  1. Promotions");
+        out.println("  2. Social");
+        out.println("  3. Updates");
+        out.print("Enter category [1-3]: ");
+        String catChoice = reader.readLine();
+        if (catChoice == null) {
+            return;
+        }
+        GmailCategory category = switch (catChoice.trim()) {
+            case "1" -> GmailCategory.PROMOTIONS;
+            case "2" -> GmailCategory.SOCIAL;
+            case "3" -> GmailCategory.UPDATES;
+            default -> null;
+        };
+        if (category == null) {
+            out.println("Invalid category choice.\n");
+            return;
+        }
+
+        out.println("Select action:");
+        out.println("  1. Mark as read");
+        out.println("  2. Archive (remove from Inbox)");
+        out.println("  3. Move to Trash");
+        out.print("Enter action [1-3]: ");
+        String actionChoice = reader.readLine();
+        if (actionChoice == null) {
+            return;
+        }
+        CategoryCleanAction action = switch (actionChoice.trim()) {
+            case "1" -> CategoryCleanAction.MARK_READ;
+            case "2" -> CategoryCleanAction.ARCHIVE;
+            case "3" -> CategoryCleanAction.TRASH;
+            default -> null;
+        };
+        if (action == null) {
+            out.println("Invalid action choice.\n");
+            return;
+        }
+
+        CategoryCleanResult preview = categoryCleanerService.preview(category, action);
+        if (preview.matchedCount() == 0) {
+            out.printf("%nNo matching emails in %s (%s).%n%n",
+                    category.displayName(), action.displayName());
+            return;
+        }
+
+        out.printf("%nQuery [%s] matched %,d email(s) in %s.%n",
+                preview.query(), preview.matchedCount(), category.displayName());
+        out.printf("Proceed with '%s' on %,d email(s)? [y/N]: ",
+                action.displayName(), preview.matchedCount());
+        String confirm = reader.readLine();
+        if (confirm == null || (!confirm.trim().equalsIgnoreCase("y") && !confirm.trim().equalsIgnoreCase("yes"))) {
+            out.println("Cancelled. 0 emails were modified.\n");
+            return;
+        }
+
+        CategoryCleanResult result = categoryCleanerService.clean(category, action);
+        out.println();
+        out.println("==================================================");
+        out.printf("Done! %s applied to %,d %s email(s) in %.1fs%n",
+                action.displayName(), result.processedCount(), category.displayName(), result.elapsedMs() / 1000.0);
+        out.println("==================================================\n");
+    }
+
+    private void handleTrashSpamCleanup() throws IOException, InterruptedException {
+        if (trashSpamService == null) {
+            out.println("Trash & Spam cleaner is not configured.\n");
+            return;
+        }
+
+        TrashSpamResult preview = trashSpamService.preview(TrashSpamScope.BOTH);
+        if (preview.matchedCount() == 0) {
+            out.println("\nTrash and Spam are already empty.\n");
+            return;
+        }
+
+        String approx = preview.extrapolated() ? "~" : "";
+        out.printf("%nFound %,d message(s) in %s (estimated %s%s to free).%n",
+                preview.matchedCount(), preview.scope().displayName(), approx, preview.formattedStorageFreed());
+        out.printf("Permanently delete %,d message(s)? This cannot be undone! [y/N]: ", preview.matchedCount());
+
+        String confirm = reader.readLine();
+        if (confirm == null || (!confirm.trim().equalsIgnoreCase("y") && !confirm.trim().equalsIgnoreCase("yes"))) {
+            out.println("Cancelled. 0 emails were deleted.\n");
+            return;
+        }
+
+        TrashSpamResult result = trashSpamService.clean(TrashSpamScope.BOTH);
+        out.println();
+        out.println("==================================================");
+        out.printf("Done! Permanently deleted %,d emails (%s%s freed) in %.1fs%n",
+                result.deletedCount(), approx, result.formattedStorageFreed(), result.elapsedMs() / 1000.0);
         out.println("==================================================\n");
     }
 

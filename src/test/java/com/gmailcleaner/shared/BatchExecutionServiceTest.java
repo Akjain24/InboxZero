@@ -1,5 +1,6 @@
 package com.gmailcleaner.shared;
 
+import com.google.api.services.gmail.model.BatchDeleteMessagesRequest;
 import com.google.api.services.gmail.model.BatchModifyMessagesRequest;
 import com.google.api.services.gmail.model.ListMessagesResponse;
 import com.google.api.services.gmail.model.Message;
@@ -21,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -109,5 +111,38 @@ class BatchExecutionServiceTest {
     @Test
     void constructor_rejectsNegativePause() {
         assertThrows(IllegalArgumentException.class, () -> new BatchExecutionService(gmailClient, -1L));
+    }
+
+    @Test
+    void batchDeleteMessages_splitsLargeListsIntoChunksOf1000() throws IOException, InterruptedException {
+        List<String> ids = new ArrayList<>();
+        for (int i = 0; i < 1200; i++) {
+            ids.add("del-" + i);
+        }
+
+        int deleted = service.batchDeleteMessages(ids);
+
+        assertEquals(1200, deleted);
+        ArgumentCaptor<BatchDeleteMessagesRequest> captor =
+                ArgumentCaptor.forClass(BatchDeleteMessagesRequest.class);
+        verify(gmailClient, times(2)).batchDelete(captor.capture());
+        assertEquals(1000, captor.getAllValues().get(0).getIds().size());
+        assertEquals(200, captor.getAllValues().get(1).getIds().size());
+    }
+
+    @Test
+    void batchDeleteMessages_skipsApiCallWhenListIsEmpty() throws IOException, InterruptedException {
+        int deleted = service.batchDeleteMessages(Collections.emptyList());
+
+        assertEquals(0, deleted);
+        verify(gmailClient, never()).batchDelete(any());
+    }
+
+    @Test
+    void batchDeleteMessages_retries429AndThrowsAfterMaxRetries() throws IOException {
+        doThrow(new IOException("429 Too Many Requests")).when(gmailClient).batchDelete(any());
+
+        assertThrows(IOException.class, () -> service.batchDeleteMessages(List.of("m1")));
+        verify(gmailClient, times(BatchExecutionService.MAX_RATE_LIMIT_RETRIES + 1)).batchDelete(any());
     }
 }
