@@ -1,5 +1,6 @@
 package com.gmailcleaner;
 
+import com.gmailcleaner.features.agefilter.AgeFilterService;
 import com.gmailcleaner.features.category.CategoryCleanerService;
 import com.gmailcleaner.features.dryrun.DryRunService;
 import com.gmailcleaner.features.dryrun.InteractiveMenu;
@@ -58,9 +59,11 @@ public class GmailCleaner {
         DryRunService dryRunService = new DryRunService(batchService, gmailClient);
         TrashSpamService trashSpamService = new TrashSpamService(batchService, gmailClient);
         CategoryCleanerService categoryCleanerService = new CategoryCleanerService(batchService);
+        AgeFilterService ageFilterService = new AgeFilterService(batchService);
 
         InteractiveMenu menu = new InteractiveMenu(
-                System.in, System.out, dryRunService, markReadService, trashSpamService, categoryCleanerService);
+                System.in, System.out, dryRunService, markReadService,
+                trashSpamService, categoryCleanerService, ageFilterService);
         menu.run();
     }
 

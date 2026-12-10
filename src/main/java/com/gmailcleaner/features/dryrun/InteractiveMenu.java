@@ -1,5 +1,8 @@
 package com.gmailcleaner.features.dryrun;
 
+import com.gmailcleaner.features.agefilter.AgeCleanAction;
+import com.gmailcleaner.features.agefilter.AgeCleanResult;
+import com.gmailcleaner.features.agefilter.AgeFilterService;
 import com.gmailcleaner.features.category.CategoryCleanAction;
 import com.gmailcleaner.features.category.CategoryCleanResult;
 import com.gmailcleaner.features.category.CategoryCleanerService;
@@ -31,13 +34,14 @@ public class InteractiveMenu {
     private final MarkReadService markReadService;
     private final TrashSpamService trashSpamService;
     private final CategoryCleanerService categoryCleanerService;
+    private final AgeFilterService ageFilterService;
 
     public InteractiveMenu(
             InputStream in,
             PrintStream out,
             DryRunService dryRunService,
             MarkReadService markReadService) {
-        this(in, out, dryRunService, markReadService, null, null);
+        this(in, out, dryRunService, markReadService, null, null, null);
     }
 
     public InteractiveMenu(
@@ -46,7 +50,7 @@ public class InteractiveMenu {
             DryRunService dryRunService,
             MarkReadService markReadService,
             TrashSpamService trashSpamService) {
-        this(in, out, dryRunService, markReadService, trashSpamService, null);
+        this(in, out, dryRunService, markReadService, trashSpamService, null, null);
     }
 
     public InteractiveMenu(
@@ -56,6 +60,17 @@ public class InteractiveMenu {
             MarkReadService markReadService,
             TrashSpamService trashSpamService,
             CategoryCleanerService categoryCleanerService) {
+        this(in, out, dryRunService, markReadService, trashSpamService, categoryCleanerService, null);
+    }
+
+    public InteractiveMenu(
+            InputStream in,
+            PrintStream out,
+            DryRunService dryRunService,
+            MarkReadService markReadService,
+            TrashSpamService trashSpamService,
+            CategoryCleanerService categoryCleanerService,
+            AgeFilterService ageFilterService) {
         Objects.requireNonNull(in, "in must not be null");
         this.reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
         this.out = Objects.requireNonNull(out, "out must not be null");
@@ -63,6 +78,7 @@ public class InteractiveMenu {
         this.markReadService = Objects.requireNonNull(markReadService, "markReadService must not be null");
         this.trashSpamService = trashSpamService;
         this.categoryCleanerService = categoryCleanerService;
+        this.ageFilterService = ageFilterService;
     }
 
     /**
@@ -81,6 +97,7 @@ public class InteractiveMenu {
                 case "2" -> handleMarkAllUnreadAsRead();
                 case "3" -> handleTrashSpamCleanup();
                 case "4" -> handleCategoryClean();
+                case "5" -> handleAgeFilterClean();
                 case "0" -> {
                     out.println("Goodbye!");
                     return;
@@ -91,6 +108,9 @@ public class InteractiveMenu {
     }
 
     private int maxMenuOption() {
+        if (ageFilterService != null) {
+            return 5;
+        }
         if (categoryCleanerService != null) {
             return 4;
         }
@@ -106,6 +126,9 @@ public class InteractiveMenu {
         }
         if (categoryCleanerService != null) {
             out.println("  4. Category Bulk Cleaner (Promotions / Social / Updates)");
+        }
+        if (ageFilterService != null) {
+            out.println("  5. Age-Based Cleaner (older than X days)");
         }
         out.println("  0. Exit");
         out.printf("Enter choice [0-%d]: ", maxMenuOption());
@@ -144,6 +167,74 @@ public class InteractiveMenu {
         out.println("==================================================");
         out.printf("Done! Marked %,d emails as read in %.1fs%n",
                 result.processedCount(), result.elapsedMs() / 1000.0);
+        out.println("==================================================\n");
+    }
+
+    private void handleAgeFilterClean() throws IOException, InterruptedException {
+        if (ageFilterService == null) {
+            out.println("Age-based cleaner is not configured.\n");
+            return;
+        }
+
+        out.print("Enter age threshold in days (e.g., 30, 90, 365): ");
+        String daysInput = reader.readLine();
+        if (daysInput == null) {
+            return;
+        }
+        int days;
+        try {
+            days = Integer.parseInt(daysInput.trim());
+        } catch (NumberFormatException e) {
+            out.println("Invalid number of days. Please enter a positive integer.\n");
+            return;
+        }
+        if (days <= 0) {
+            out.println("Invalid number of days. Please enter a positive integer.\n");
+            return;
+        }
+
+        out.println("Select action:");
+        out.println("  1. Mark as read");
+        out.println("  2. Archive (remove from Inbox)");
+        out.println("  3. Move to Trash");
+        out.print("Enter action [1-3]: ");
+        String actionChoice = reader.readLine();
+        if (actionChoice == null) {
+            return;
+        }
+        AgeCleanAction action = switch (actionChoice.trim()) {
+            case "1" -> AgeCleanAction.MARK_READ;
+            case "2" -> AgeCleanAction.ARCHIVE;
+            case "3" -> AgeCleanAction.TRASH;
+            default -> null;
+        };
+        if (action == null) {
+            out.println("Invalid action choice.\n");
+            return;
+        }
+
+        AgeCleanResult preview = ageFilterService.preview(days, action);
+        if (preview.matchedCount() == 0) {
+            out.printf("%nNo matching emails older than %,d day(s) (%s).%n%n",
+                    days, action.displayName());
+            return;
+        }
+
+        out.printf("%nQuery [%s] matched %,d email(s) older than %,d day(s).%n",
+                preview.query(), preview.matchedCount(), days);
+        out.printf("Proceed with '%s' on %,d email(s)? [y/N]: ",
+                action.displayName(), preview.matchedCount());
+        String confirm = reader.readLine();
+        if (confirm == null || (!confirm.trim().equalsIgnoreCase("y") && !confirm.trim().equalsIgnoreCase("yes"))) {
+            out.println("Cancelled. 0 emails were modified.\n");
+            return;
+        }
+
+        AgeCleanResult result = ageFilterService.clean(days, action);
+        out.println();
+        out.println("==================================================");
+        out.printf("Done! %s applied to %,d email(s) older than %,d day(s) in %.1fs%n",
+                action.displayName(), result.processedCount(), days, result.elapsedMs() / 1000.0);
         out.println("==================================================\n");
     }
 
