@@ -6,6 +6,7 @@ import com.gmailcleaner.features.dryrun.DryRunService;
 import com.gmailcleaner.features.dryrun.InteractiveMenu;
 import com.gmailcleaner.features.markread.MarkReadService;
 import com.gmailcleaner.features.trashspam.TrashSpamService;
+import com.gmailcleaner.features.whitelist.WhitelistShieldService;
 import com.gmailcleaner.shared.BatchExecutionService;
 import com.gmailcleaner.shared.GmailClient;
 import com.gmailcleaner.shared.GoogleGmailClient;
@@ -60,10 +61,11 @@ public class GmailCleaner {
         TrashSpamService trashSpamService = new TrashSpamService(batchService, gmailClient);
         CategoryCleanerService categoryCleanerService = new CategoryCleanerService(batchService);
         AgeFilterService ageFilterService = new AgeFilterService(batchService);
+        WhitelistShieldService whitelistShieldService = new WhitelistShieldService(batchService);
 
         InteractiveMenu menu = new InteractiveMenu(
                 System.in, System.out, dryRunService, markReadService,
-                trashSpamService, categoryCleanerService, ageFilterService);
+                trashSpamService, categoryCleanerService, ageFilterService, whitelistShieldService);
         menu.run();
     }
 

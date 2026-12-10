@@ -5,6 +5,7 @@ import com.gmailcleaner.features.category.CategoryCleanerService;
 import com.gmailcleaner.features.markread.MarkReadService;
 import com.gmailcleaner.features.trashspam.TrashSpamScope;
 import com.gmailcleaner.features.trashspam.TrashSpamService;
+import com.gmailcleaner.features.whitelist.WhitelistShieldService;
 import com.gmailcleaner.shared.BatchExecutionService;
 import com.gmailcleaner.shared.GmailClient;
 import com.google.api.services.gmail.model.BatchDeleteMessagesRequest;
@@ -46,6 +47,7 @@ class InteractiveMenuTest {
     private TrashSpamService trashSpamService;
     private CategoryCleanerService categoryCleanerService;
     private AgeFilterService ageFilterService;
+    private WhitelistShieldService whitelistShieldService;
 
     @BeforeEach
     void setUp() {
@@ -55,6 +57,7 @@ class InteractiveMenuTest {
         trashSpamService = new TrashSpamService(batchService, gmailClient);
         categoryCleanerService = new CategoryCleanerService(batchService);
         ageFilterService = new AgeFilterService(batchService);
+        whitelistShieldService = new WhitelistShieldService(batchService);
     }
 
     @Test
@@ -150,6 +153,96 @@ class InteractiveMenuTest {
         InteractiveMenu menu = menuForInput("1\ncategory:promotions\n", output);
 
         assertThrows(IOException.class, menu::run);
+        verify(gmailClient, never()).batchModify(any());
+    }
+
+    @Test
+    void run_whitelistShieldConfirmedExecutesWithExclusionQuery() throws IOException, InterruptedException {
+        String expectedQuery = "category:promotions -is:starred -from:boss@co.com -from:@bank.com -subject:invoice";
+        when(gmailClient.listMessages(expectedQuery, BatchExecutionService.MAX_PAGE_SIZE, null))
+                .thenReturn(new ListMessagesResponse().setMessages(List.of(
+                        new Message().setId("m1"),
+                        new Message().setId("m2")
+                )));
+
+        String input = String.join("\n",
+                "6",
+                "category:promotions",
+                "y",
+                "n",
+                "boss@co.com, @bank.com",
+                "invoice",
+                "2",
+                "y",
+                "0"
+        ) + "\n";
+
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        InteractiveMenu menu = menuWithWhitelistForInput(input, output);
+
+        menu.run();
+
+        String printed = output.toString(StandardCharsets.UTF_8);
+        assertTrue(printed.contains("Archive (remove from Inbox) applied to 2 non-protected email(s)"));
+
+        ArgumentCaptor<BatchModifyMessagesRequest> captor =
+                ArgumentCaptor.forClass(BatchModifyMessagesRequest.class);
+        verify(gmailClient).batchModify(captor.capture());
+        assertEquals(List.of("m1", "m2"), captor.getValue().getIds());
+        assertEquals(List.of("INBOX"), captor.getValue().getRemoveLabelIds());
+    }
+
+    @Test
+    void run_whitelistShieldDeclinedCancelsWithoutModifying() throws IOException, InterruptedException {
+        String expectedQuery = "is:unread -is:starred -category:primary";
+        when(gmailClient.listMessages(expectedQuery, BatchExecutionService.MAX_PAGE_SIZE, null))
+                .thenReturn(new ListMessagesResponse().setMessages(List.of(new Message().setId("m1"))));
+
+        String input = String.join("\n",
+                "6",
+                "",
+                "y",
+                "y",
+                "",
+                "",
+                "1",
+                "n",
+                "0"
+        ) + "\n";
+
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        InteractiveMenu menu = menuWithWhitelistForInput(input, output);
+
+        menu.run();
+
+        String printed = output.toString(StandardCharsets.UTF_8);
+        assertTrue(printed.contains("Cancelled. 0 emails were modified."));
+        verify(gmailClient, never()).batchModify(any());
+    }
+
+    @Test
+    void run_whitelistShieldEmptyResultSkipsConfirmation() throws IOException, InterruptedException {
+        when(gmailClient.listMessages("is:unread -is:starred", BatchExecutionService.MAX_PAGE_SIZE, null))
+                .thenReturn(new ListMessagesResponse());
+
+        String input = String.join("\n",
+                "6",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "1",
+                "0"
+        ) + "\n";
+
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        InteractiveMenu menu = menuWithWhitelistForInput(input, output);
+
+        menu.run();
+
+        String printed = output.toString(StandardCharsets.UTF_8);
+        assertTrue(printed.contains("No non-protected emails matched"));
         verify(gmailClient, never()).batchModify(any());
     }
 
@@ -279,6 +372,19 @@ class InteractiveMenuTest {
         );
     }
 
+    private InteractiveMenu menuWithWhitelistForInput(String input, ByteArrayOutputStream output) {
+        return new InteractiveMenu(
+                new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)),
+                new PrintStream(output, true, StandardCharsets.UTF_8),
+                dryRunService,
+                markReadService,
+                trashSpamService,
+                categoryCleanerService,
+                ageFilterService,
+                whitelistShieldService
+        );
+    }
+
     @Test
     void run_trashSpamConfirmedDeletesAfterPreview() throws IOException, InterruptedException {
         when(gmailClient.listMessages(TrashSpamScope.BOTH.query(), BatchExecutionService.MAX_PAGE_SIZE, null))
@@ -317,7 +423,6 @@ class InteractiveMenuTest {
         assertTrue(printed.contains("Cancelled. 0 emails were deleted."));
         verify(gmailClient, never()).batchDelete(any());
     }
-
     private static Message sampleMessage(String id, String from, String subject) {
         return new Message()
                 .setId(id)
