@@ -1,5 +1,6 @@
 package com.gmailcleaner.shared;
 
+import com.google.api.services.gmail.model.BatchDeleteMessagesRequest;
 import com.google.api.services.gmail.model.BatchModifyMessagesRequest;
 import com.google.api.services.gmail.model.ListMessagesResponse;
 import com.google.api.services.gmail.model.Message;
@@ -16,5 +17,9 @@ public interface GmailClient {
 
     Message getMessageMetadata(String messageId, List<String> metadataHeaders) throws IOException;
 
+    Message getMessageMinimal(String messageId) throws IOException;
+
     void batchModify(BatchModifyMessagesRequest request) throws IOException;
+
+    void batchDelete(BatchDeleteMessagesRequest request) throws IOException;
 }
