@@ -4,6 +4,7 @@ import { CategoryCleaner } from "@/components/CategoryCleaner";
 import { TrashSpamCleaner } from "@/components/TrashSpamCleaner";
 import { CleanupWorkbench } from "@/components/CleanupWorkbench";
 import { PrivacySection, TermsSection } from "@/components/TrustPortal";
+import { VipShield } from "@/components/VipShield";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 export function App() {
@@ -47,6 +48,7 @@ export function App() {
               <TabsTrigger value="categories">Categories</TabsTrigger>
               <TabsTrigger value="trash-spam">Trash &amp; Spam</TabsTrigger>
               <TabsTrigger value="attachments">Heavy Attachments</TabsTrigger>
+              <TabsTrigger value="vip-shield">VIP Shield</TabsTrigger>
               <TabsTrigger value="privacy">Privacy & Scopes</TabsTrigger>
               <TabsTrigger value="terms">Terms</TabsTrigger>
             </TabsList>
@@ -65,6 +67,10 @@ export function App() {
 
             <TabsContent value="attachments">
               <AttachmentFinder />
+            </TabsContent>
+
+            <TabsContent value="vip-shield">
+              <VipShield />
             </TabsContent>
 
             <TabsContent value="privacy">
