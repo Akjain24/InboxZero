@@ -1,6 +1,7 @@
 package com.gmailcleaner.shared;
 
 import com.google.api.services.gmail.Gmail;
+import com.google.api.services.gmail.model.BatchDeleteMessagesRequest;
 import com.google.api.services.gmail.model.BatchModifyMessagesRequest;
 import com.google.api.services.gmail.model.ListMessagesResponse;
 import com.google.api.services.gmail.model.Message;
@@ -47,7 +48,20 @@ public class GoogleGmailClient implements GmailClient {
     }
 
     @Override
+    public Message getMessageMinimal(String messageId) throws IOException {
+        return gmail.users().messages()
+                .get(USER_ME, messageId)
+                .setFormat("minimal")
+                .execute();
+    }
+
+    @Override
     public void batchModify(BatchModifyMessagesRequest request) throws IOException {
         gmail.users().messages().batchModify(USER_ME, request).execute();
+    }
+
+    @Override
+    public void batchDelete(BatchDeleteMessagesRequest request) throws IOException {
+        gmail.users().messages().batchDelete(USER_ME, request).execute();
     }
 }
