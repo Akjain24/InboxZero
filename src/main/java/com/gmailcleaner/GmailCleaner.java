@@ -1,10 +1,12 @@
 package com.gmailcleaner;
 
 import com.gmailcleaner.features.agefilter.AgeFilterService;
+import com.gmailcleaner.features.attachments.AttachmentFinderService;
 import com.gmailcleaner.features.category.CategoryCleanerService;
 import com.gmailcleaner.features.dryrun.DryRunService;
 import com.gmailcleaner.features.dryrun.InteractiveMenu;
 import com.gmailcleaner.features.markread.MarkReadService;
+import com.gmailcleaner.features.topsenders.TopSendersService;
 import com.gmailcleaner.features.trashspam.TrashSpamService;
 import com.gmailcleaner.features.whitelist.WhitelistShieldService;
 import com.gmailcleaner.shared.BatchExecutionService;
@@ -62,10 +64,13 @@ public class GmailCleaner {
         CategoryCleanerService categoryCleanerService = new CategoryCleanerService(batchService);
         AgeFilterService ageFilterService = new AgeFilterService(batchService);
         WhitelistShieldService whitelistShieldService = new WhitelistShieldService(batchService);
+        TopSendersService topSendersService = new TopSendersService(batchService, gmailClient);
+        AttachmentFinderService attachmentFinderService = new AttachmentFinderService(batchService, gmailClient);
 
         InteractiveMenu menu = new InteractiveMenu(
                 System.in, System.out, dryRunService, markReadService,
-                trashSpamService, categoryCleanerService, ageFilterService, whitelistShieldService);
+                trashSpamService, categoryCleanerService, ageFilterService,
+                whitelistShieldService, topSendersService, attachmentFinderService);
         menu.run();
     }
 

@@ -10,5 +10,5 @@ Every feature is built in isolation under `src/main/java/com/gmailcleaner/featur
 | **Day 3** | Category Bulk Cleaner (Promotions / Social / Updates) | `features/category/` | ✅ Done |
 | **Day 4** | Age-Based Cleaner (Older than X days) | `features/agefilter/` | ✅ Done |
 | **Day 5** | VIP / Whitelist Shield (protect important senders & starred mail) | `features/whitelist/` | ✅ Done |
-| **Day 6** | Top Senders Leaderboard ("Who Spams You Most") | `features/topsenders/` | ⏳ Pending |
-| **Day 7** | Heavy Attachment Finder (`larger:5M` storage saver) | `features/attachments/` | ⏳ Pending |
+| **Day 6** | Top Senders Leaderboard ("Who Spams You Most") | `features/topsenders/` | ✅ Done |
+| **Day 7** | Heavy Attachment Finder (`larger:5M` storage saver) | `features/attachments/` | ✅ Done |

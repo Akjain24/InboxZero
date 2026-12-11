@@ -1,8 +1,10 @@
 package com.gmailcleaner.features.dryrun;
 
 import com.gmailcleaner.features.agefilter.AgeFilterService;
+import com.gmailcleaner.features.attachments.AttachmentFinderService;
 import com.gmailcleaner.features.category.CategoryCleanerService;
 import com.gmailcleaner.features.markread.MarkReadService;
+import com.gmailcleaner.features.topsenders.TopSendersService;
 import com.gmailcleaner.features.trashspam.TrashSpamScope;
 import com.gmailcleaner.features.trashspam.TrashSpamService;
 import com.gmailcleaner.features.whitelist.WhitelistShieldService;
@@ -48,6 +50,8 @@ class InteractiveMenuTest {
     private CategoryCleanerService categoryCleanerService;
     private AgeFilterService ageFilterService;
     private WhitelistShieldService whitelistShieldService;
+    private TopSendersService topSendersService;
+    private AttachmentFinderService attachmentFinderService;
 
     @BeforeEach
     void setUp() {
@@ -58,6 +62,8 @@ class InteractiveMenuTest {
         categoryCleanerService = new CategoryCleanerService(batchService);
         ageFilterService = new AgeFilterService(batchService);
         whitelistShieldService = new WhitelistShieldService(batchService);
+        topSendersService = new TopSendersService(batchService, gmailClient);
+        attachmentFinderService = new AttachmentFinderService(batchService, gmailClient);
     }
 
     @Test
@@ -423,6 +429,84 @@ class InteractiveMenuTest {
         assertTrue(printed.contains("Cancelled. 0 emails were deleted."));
         verify(gmailClient, never()).batchDelete(any());
     }
+
+    @Test
+    void run_topSendersLeaderboardPrintsRankedSendersWithoutMutating() throws IOException, InterruptedException {
+        when(gmailClient.listMessages("is:unread", BatchExecutionService.MAX_PAGE_SIZE, null))
+                .thenReturn(new ListMessagesResponse().setMessages(List.of(
+                        new Message().setId("m1"),
+                        new Message().setId("m2"))));
+        when(gmailClient.getMessageMetadata("m1", List.of("From")))
+                .thenReturn(sampleMessage("m1", "Promo <promo@store.com>", "Sale"));
+        when(gmailClient.getMessageMetadata("m2", List.of("From")))
+                .thenReturn(sampleMessage("m2", "promo@store.com", "Sale 2"));
+
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        InteractiveMenu menu = fullMenuForInput("7\n\n0\n", output);
+
+        menu.run();
+
+        String printed = output.toString(StandardCharsets.UTF_8);
+        assertTrue(printed.contains("Top Senders for [is:unread]"));
+        assertTrue(printed.contains("promo@store.com"));
+        verify(gmailClient, never()).batchModify(any());
+        verify(gmailClient, never()).batchDelete(any());
+    }
+
+    @Test
+    void run_heavyAttachmentFinderConfirmedExecutesAfterPreview() throws IOException, InterruptedException {
+        when(gmailClient.listMessages("larger:5M", BatchExecutionService.MAX_PAGE_SIZE, null))
+                .thenReturn(new ListMessagesResponse().setMessages(List.of(new Message().setId("a1"))));
+        when(gmailClient.getMessageMinimal("a1"))
+                .thenReturn(new Message().setId("a1").setSizeEstimate(6_291_456));
+
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        InteractiveMenu menu = fullMenuForInput("8\n\n2\ny\n0\n", output);
+
+        menu.run();
+
+        String printed = output.toString(StandardCharsets.UTF_8);
+        assertTrue(printed.contains("Move to Trash applied to 1 heavy email(s)"));
+
+        ArgumentCaptor<BatchModifyMessagesRequest> captor =
+                ArgumentCaptor.forClass(BatchModifyMessagesRequest.class);
+        verify(gmailClient).batchModify(captor.capture());
+        assertEquals(List.of("a1"), captor.getValue().getIds());
+        assertEquals(List.of("TRASH"), captor.getValue().getAddLabelIds());
+    }
+
+    @Test
+    void run_heavyAttachmentFinderDeclinedCancelsWithoutModifying() throws IOException, InterruptedException {
+        when(gmailClient.listMessages("larger:10M", BatchExecutionService.MAX_PAGE_SIZE, null))
+                .thenReturn(new ListMessagesResponse().setMessages(List.of(new Message().setId("a1"))));
+        when(gmailClient.getMessageMinimal("a1"))
+                .thenReturn(new Message().setId("a1").setSizeEstimate(11_000_000));
+
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        InteractiveMenu menu = fullMenuForInput("8\n10\n1\nn\n0\n", output);
+
+        menu.run();
+
+        String printed = output.toString(StandardCharsets.UTF_8);
+        assertTrue(printed.contains("Cancelled. 0 emails were modified."));
+        verify(gmailClient, never()).batchModify(any());
+    }
+
+    private InteractiveMenu fullMenuForInput(String input, ByteArrayOutputStream output) {
+        return new InteractiveMenu(
+                new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)),
+                new PrintStream(output, true, StandardCharsets.UTF_8),
+                dryRunService,
+                markReadService,
+                trashSpamService,
+                categoryCleanerService,
+                ageFilterService,
+                whitelistShieldService,
+                topSendersService,
+                attachmentFinderService
+        );
+    }
+
     private static Message sampleMessage(String id, String from, String subject) {
         return new Message()
                 .setId(id)
