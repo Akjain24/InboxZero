@@ -8,6 +8,11 @@ import com.gmailcleaner.features.category.CategoryCleanResult;
 import com.gmailcleaner.features.category.CategoryCleanerService;
 import com.gmailcleaner.features.category.GmailCategory;
 import com.gmailcleaner.features.markread.MarkReadService;
+import com.gmailcleaner.features.topsenders.SenderCleanAction;
+import com.gmailcleaner.features.topsenders.SenderCleanResult;
+import com.gmailcleaner.features.topsenders.SenderStat;
+import com.gmailcleaner.features.topsenders.TopSendersResult;
+import com.gmailcleaner.features.topsenders.TopSendersService;
 import com.gmailcleaner.features.trashspam.TrashSpamResult;
 import com.gmailcleaner.features.trashspam.TrashSpamScope;
 import com.gmailcleaner.features.trashspam.TrashSpamService;
@@ -40,13 +45,14 @@ public class InteractiveMenu {
     private final CategoryCleanerService categoryCleanerService;
     private final AgeFilterService ageFilterService;
     private final WhitelistShieldService whitelistShieldService;
+    private final TopSendersService topSendersService;
 
     public InteractiveMenu(
             InputStream in,
             PrintStream out,
             DryRunService dryRunService,
             MarkReadService markReadService) {
-        this(in, out, dryRunService, markReadService, null, null, null, null);
+        this(in, out, dryRunService, markReadService, null, null, null, null, null);
     }
 
     public InteractiveMenu(
@@ -55,7 +61,7 @@ public class InteractiveMenu {
             DryRunService dryRunService,
             MarkReadService markReadService,
             TrashSpamService trashSpamService) {
-        this(in, out, dryRunService, markReadService, trashSpamService, null, null, null);
+        this(in, out, dryRunService, markReadService, trashSpamService, null, null, null, null);
     }
 
     public InteractiveMenu(
@@ -65,7 +71,7 @@ public class InteractiveMenu {
             MarkReadService markReadService,
             TrashSpamService trashSpamService,
             CategoryCleanerService categoryCleanerService) {
-        this(in, out, dryRunService, markReadService, trashSpamService, categoryCleanerService, null, null);
+        this(in, out, dryRunService, markReadService, trashSpamService, categoryCleanerService, null, null, null);
     }
 
     public InteractiveMenu(
@@ -77,7 +83,7 @@ public class InteractiveMenu {
             CategoryCleanerService categoryCleanerService,
             AgeFilterService ageFilterService) {
         this(in, out, dryRunService, markReadService, trashSpamService,
-                categoryCleanerService, ageFilterService, null);
+                categoryCleanerService, ageFilterService, null, null);
     }
 
     public InteractiveMenu(
@@ -89,6 +95,20 @@ public class InteractiveMenu {
             CategoryCleanerService categoryCleanerService,
             AgeFilterService ageFilterService,
             WhitelistShieldService whitelistShieldService) {
+        this(in, out, dryRunService, markReadService, trashSpamService,
+                categoryCleanerService, ageFilterService, whitelistShieldService, null);
+    }
+
+    public InteractiveMenu(
+            InputStream in,
+            PrintStream out,
+            DryRunService dryRunService,
+            MarkReadService markReadService,
+            TrashSpamService trashSpamService,
+            CategoryCleanerService categoryCleanerService,
+            AgeFilterService ageFilterService,
+            WhitelistShieldService whitelistShieldService,
+            TopSendersService topSendersService) {
         Objects.requireNonNull(in, "in must not be null");
         this.reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
         this.out = Objects.requireNonNull(out, "out must not be null");
@@ -98,6 +118,7 @@ public class InteractiveMenu {
         this.categoryCleanerService = categoryCleanerService;
         this.ageFilterService = ageFilterService;
         this.whitelistShieldService = whitelistShieldService;
+        this.topSendersService = topSendersService;
     }
 
     /**
@@ -118,6 +139,7 @@ public class InteractiveMenu {
                 case "4" -> handleCategoryClean();
                 case "5" -> handleAgeFilterClean();
                 case "6" -> handleWhitelistShieldClean();
+                case "7" -> handleTopSendersLeaderboard();
                 case "0" -> {
                     out.println("Goodbye!");
                     return;
@@ -128,6 +150,9 @@ public class InteractiveMenu {
     }
 
     private int maxMenuOption() {
+        if (topSendersService != null) {
+            return 7;
+        }
         if (whitelistShieldService != null) {
             return 6;
         }
@@ -155,6 +180,9 @@ public class InteractiveMenu {
         }
         if (whitelistShieldService != null) {
             out.println("  6. VIP / Whitelist Shield Cleaner (protect VIPs & starred mail)");
+        }
+        if (topSendersService != null) {
+            out.println("  7. Top Senders Leaderboard (who spams you most)");
         }
         out.println("  0. Exit");
         out.printf("Enter choice [0-%d]: ", maxMenuOption());
@@ -193,6 +221,107 @@ public class InteractiveMenu {
         out.println("==================================================");
         out.printf("Done! Marked %,d emails as read in %.1fs%n",
                 result.processedCount(), result.elapsedMs() / 1000.0);
+        out.println("==================================================\n");
+    }
+
+    private void handleTopSendersLeaderboard() throws IOException, InterruptedException {
+        if (topSendersService == null) {
+            out.println("Top Senders Leaderboard is not configured.\n");
+            return;
+        }
+
+        out.printf("Enter Gmail search query [default: %s]: ", DEFAULT_QUERY);
+        String rawQuery = reader.readLine();
+        if (rawQuery == null) {
+            return;
+        }
+        String query = rawQuery.isBlank() ? DEFAULT_QUERY : rawQuery.trim();
+
+        TopSendersResult leaderboard = topSendersService.analyze(query);
+        if (leaderboard.matchedCount() == 0) {
+            out.printf("%nNo emails matched [%s].%n%n", leaderboard.query());
+            return;
+        }
+
+        out.printf("%nScanned %,d of %,d email(s) matching [%s] in %.1fs. Top %d sender(s):%n",
+                leaderboard.scannedCount(), leaderboard.matchedCount(),
+                leaderboard.query(), leaderboard.elapsedMs() / 1000.0,
+                leaderboard.topSenders().size());
+
+        for (int i = 0; i < leaderboard.topSenders().size(); i++) {
+            SenderStat stat = leaderboard.topSenders().get(i);
+            out.printf("  %d. %s - %,d email(s) (%.1f%%)%n",
+                    i + 1, stat.formattedSender(), stat.count(), stat.sharePercent());
+        }
+
+        out.printf("%nEnter sender # [1-%d] to clean, or 0 to return: ", leaderboard.topSenders().size());
+        String pickInput = reader.readLine();
+        if (pickInput == null || pickInput.isBlank() || pickInput.trim().equals("0")) {
+            out.println("0 emails were modified.\n");
+            return;
+        }
+
+        int pick;
+        try {
+            pick = Integer.parseInt(pickInput.trim());
+        } catch (NumberFormatException e) {
+            out.println("Invalid sender number.\n");
+            return;
+        }
+        if (pick < 1 || pick > leaderboard.topSenders().size()) {
+            out.println("Invalid sender number.\n");
+            return;
+        }
+
+        SenderStat chosen = leaderboard.topSenders().get(pick - 1);
+        out.println("Select action:");
+        out.println("  1. Mark as read");
+        out.println("  2. Archive (remove from Inbox)");
+        out.println("  3. Move to Trash");
+        out.print("Enter action [1-3]: ");
+        String actionChoice = reader.readLine();
+        if (actionChoice == null) {
+            return;
+        }
+        SenderCleanAction action = switch (actionChoice.trim()) {
+            case "1" -> SenderCleanAction.MARK_READ;
+            case "2" -> SenderCleanAction.ARCHIVE;
+            case "3" -> SenderCleanAction.TRASH;
+            default -> null;
+        };
+        if (action == null) {
+            out.println("Invalid action choice.\n");
+            return;
+        }
+
+        SenderCleanResult preview;
+        try {
+            preview = topSendersService.previewCleanSender(chosen.email(), query, action);
+        } catch (IllegalArgumentException e) {
+            out.printf("Cannot clean selected sender: %s%n%n", e.getMessage());
+            return;
+        }
+
+        if (preview.matchedCount() == 0) {
+            out.printf("%nNo matching emails for [%s].%n%n", preview.query());
+            return;
+        }
+
+        out.printf("%nQuery [%s] matched %,d email(s) from %s.%n",
+                preview.query(), preview.matchedCount(), chosen.email());
+        out.printf("Proceed with '%s' on %,d email(s)? [y/N]: ",
+                action.displayName(), preview.matchedCount());
+        String confirm = reader.readLine();
+        if (confirm == null || (!confirm.trim().equalsIgnoreCase("y") && !confirm.trim().equalsIgnoreCase("yes"))) {
+            out.println("Cancelled. 0 emails were modified.\n");
+            return;
+        }
+
+        SenderCleanResult result = topSendersService.cleanSender(chosen.email(), query, action);
+        out.println();
+        out.println("==================================================");
+        out.printf("Done! %s applied to %,d email(s) from %s in %.1fs%n",
+                action.displayName(), result.processedCount(), chosen.email(), result.elapsedMs() / 1000.0);
         out.println("==================================================\n");
     }
 
