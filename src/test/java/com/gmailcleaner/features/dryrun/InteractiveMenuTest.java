@@ -3,6 +3,7 @@ package com.gmailcleaner.features.dryrun;
 import com.gmailcleaner.features.agefilter.AgeFilterService;
 import com.gmailcleaner.features.category.CategoryCleanerService;
 import com.gmailcleaner.features.markread.MarkReadService;
+import com.gmailcleaner.features.topsenders.TopSendersService;
 import com.gmailcleaner.features.trashspam.TrashSpamScope;
 import com.gmailcleaner.features.trashspam.TrashSpamService;
 import com.gmailcleaner.features.whitelist.WhitelistShieldService;
@@ -48,6 +49,7 @@ class InteractiveMenuTest {
     private CategoryCleanerService categoryCleanerService;
     private AgeFilterService ageFilterService;
     private WhitelistShieldService whitelistShieldService;
+    private TopSendersService topSendersService;
 
     @BeforeEach
     void setUp() {
@@ -58,6 +60,7 @@ class InteractiveMenuTest {
         categoryCleanerService = new CategoryCleanerService(batchService);
         ageFilterService = new AgeFilterService(batchService);
         whitelistShieldService = new WhitelistShieldService(batchService);
+        topSendersService = new TopSendersService(batchService, gmailClient);
     }
 
     @Test
@@ -369,6 +372,96 @@ class InteractiveMenuTest {
                 trashSpamService,
                 categoryCleanerService,
                 ageFilterService
+        );
+    }
+
+    @Test
+    void run_topSendersLeaderboardViewOnlyNeverMutates() throws IOException, InterruptedException {
+        when(gmailClient.listMessages("is:unread", BatchExecutionService.MAX_PAGE_SIZE, null))
+                .thenReturn(new ListMessagesResponse().setMessages(List.of(
+                        new Message().setId("m1"),
+                        new Message().setId("m2")
+                )));
+        when(gmailClient.getMessageMetadata("m1", List.of("From")))
+                .thenReturn(sampleMessage("m1", "SpamCo <deals@spamco.com>", "Sale"));
+        when(gmailClient.getMessageMetadata("m2", List.of("From")))
+                .thenReturn(sampleMessage("m2", "deals@spamco.com", "Sale 2"));
+
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        InteractiveMenu menu = menuWithTopSendersForInput("7\n\n0\n0\n", output);
+
+        menu.run();
+
+        String printed = output.toString(StandardCharsets.UTF_8);
+        assertTrue(printed.contains("SpamCo <deals@spamco.com> - 2 email(s) (100.0%)"));
+        assertTrue(printed.contains("0 emails were modified."));
+        verify(gmailClient, never()).batchModify(any());
+    }
+
+    @Test
+    void run_topSendersCleanSelectedSenderConfirmedExecutesBatchModify() throws IOException, InterruptedException {
+        when(gmailClient.listMessages("category:promotions", BatchExecutionService.MAX_PAGE_SIZE, null))
+                .thenReturn(new ListMessagesResponse().setMessages(List.of(
+                        new Message().setId("m1"),
+                        new Message().setId("m2")
+                )));
+        when(gmailClient.getMessageMetadata("m1", List.of("From")))
+                .thenReturn(sampleMessage("m1", "deals@spamco.com", "Sale"));
+        when(gmailClient.getMessageMetadata("m2", List.of("From")))
+                .thenReturn(sampleMessage("m2", "news@other.com", "News"));
+        when(gmailClient.listMessages("category:promotions from:deals@spamco.com",
+                BatchExecutionService.MAX_PAGE_SIZE, null))
+                .thenReturn(new ListMessagesResponse().setMessages(List.of(new Message().setId("m1"))));
+
+        String input = String.join("\n",
+                "7",
+                "category:promotions",
+                "1",
+                "1",
+                "y",
+                "0"
+        ) + "\n";
+
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        InteractiveMenu menu = menuWithTopSendersForInput(input, output);
+
+        menu.run();
+
+        String printed = output.toString(StandardCharsets.UTF_8);
+        assertTrue(printed.contains("Mark as read applied to 1 email(s) from deals@spamco.com"));
+        ArgumentCaptor<BatchModifyMessagesRequest> captor =
+                ArgumentCaptor.forClass(BatchModifyMessagesRequest.class);
+        verify(gmailClient).batchModify(captor.capture());
+        assertEquals(List.of("m1"), captor.getValue().getIds());
+        assertEquals(List.of("UNREAD"), captor.getValue().getRemoveLabelIds());
+    }
+
+    @Test
+    void run_topSendersEmptyResultSkipsCleanPrompt() throws IOException, InterruptedException {
+        when(gmailClient.listMessages("is:unread", BatchExecutionService.MAX_PAGE_SIZE, null))
+                .thenReturn(new ListMessagesResponse());
+
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        InteractiveMenu menu = menuWithTopSendersForInput("7\n\n0\n", output);
+
+        menu.run();
+
+        String printed = output.toString(StandardCharsets.UTF_8);
+        assertTrue(printed.contains("No emails matched [is:unread]."));
+        verify(gmailClient, never()).batchModify(any());
+    }
+
+    private InteractiveMenu menuWithTopSendersForInput(String input, ByteArrayOutputStream output) {
+        return new InteractiveMenu(
+                new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)),
+                new PrintStream(output, true, StandardCharsets.UTF_8),
+                dryRunService,
+                markReadService,
+                trashSpamService,
+                categoryCleanerService,
+                ageFilterService,
+                whitelistShieldService,
+                topSendersService
         );
     }
 
