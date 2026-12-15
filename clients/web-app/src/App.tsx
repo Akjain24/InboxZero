@@ -1,4 +1,5 @@
 import { MotionConfig } from "framer-motion";
+import { AgeFilterCleaner } from "@/components/AgeFilterCleaner";
 import { AttachmentFinder } from "@/components/AttachmentFinder";
 import { CategoryCleaner } from "@/components/CategoryCleaner";
 import { TopSendersLeaderboard } from "@/components/TopSendersLeaderboard";
@@ -48,6 +49,7 @@ export function App() {
               <TabsTrigger value="workbench">Cleanup Workbench</TabsTrigger>
               <TabsTrigger value="top-senders">Top Senders</TabsTrigger>
               <TabsTrigger value="categories">Categories</TabsTrigger>
+              <TabsTrigger value="age-filter">Age Filter</TabsTrigger>
               <TabsTrigger value="trash-spam">Trash &amp; Spam</TabsTrigger>
               <TabsTrigger value="attachments">Heavy Attachments</TabsTrigger>
               <TabsTrigger value="vip-shield">VIP Shield</TabsTrigger>
@@ -65,6 +67,10 @@ export function App() {
 
             <TabsContent value="categories">
               <CategoryCleaner />
+            </TabsContent>
+
+            <TabsContent value="age-filter">
+              <AgeFilterCleaner />
             </TabsContent>
             
             <TabsContent value="trash-spam">
