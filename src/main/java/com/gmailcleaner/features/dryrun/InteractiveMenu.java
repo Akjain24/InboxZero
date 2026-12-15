@@ -3,6 +3,9 @@ package com.gmailcleaner.features.dryrun;
 import com.gmailcleaner.features.agefilter.AgeCleanAction;
 import com.gmailcleaner.features.agefilter.AgeCleanResult;
 import com.gmailcleaner.features.agefilter.AgeFilterService;
+import com.gmailcleaner.features.attachments.AttachmentCleanAction;
+import com.gmailcleaner.features.attachments.AttachmentCleanResult;
+import com.gmailcleaner.features.attachments.AttachmentFinderService;
 import com.gmailcleaner.features.category.CategoryCleanAction;
 import com.gmailcleaner.features.category.CategoryCleanResult;
 import com.gmailcleaner.features.category.CategoryCleanerService;
@@ -46,13 +49,14 @@ public class InteractiveMenu {
     private final AgeFilterService ageFilterService;
     private final WhitelistShieldService whitelistShieldService;
     private final TopSendersService topSendersService;
+    private final AttachmentFinderService attachmentFinderService;
 
     public InteractiveMenu(
             InputStream in,
             PrintStream out,
             DryRunService dryRunService,
             MarkReadService markReadService) {
-        this(in, out, dryRunService, markReadService, null, null, null, null, null);
+        this(in, out, dryRunService, markReadService, null, null, null, null, null, null);
     }
 
     public InteractiveMenu(
@@ -61,7 +65,7 @@ public class InteractiveMenu {
             DryRunService dryRunService,
             MarkReadService markReadService,
             TrashSpamService trashSpamService) {
-        this(in, out, dryRunService, markReadService, trashSpamService, null, null, null, null);
+        this(in, out, dryRunService, markReadService, trashSpamService, null, null, null, null, null);
     }
 
     public InteractiveMenu(
@@ -71,7 +75,7 @@ public class InteractiveMenu {
             MarkReadService markReadService,
             TrashSpamService trashSpamService,
             CategoryCleanerService categoryCleanerService) {
-        this(in, out, dryRunService, markReadService, trashSpamService, categoryCleanerService, null, null, null);
+        this(in, out, dryRunService, markReadService, trashSpamService, categoryCleanerService, null, null, null, null);
     }
 
     public InteractiveMenu(
@@ -83,7 +87,7 @@ public class InteractiveMenu {
             CategoryCleanerService categoryCleanerService,
             AgeFilterService ageFilterService) {
         this(in, out, dryRunService, markReadService, trashSpamService,
-                categoryCleanerService, ageFilterService, null, null);
+                categoryCleanerService, ageFilterService, null, null, null);
     }
 
     public InteractiveMenu(
@@ -96,7 +100,7 @@ public class InteractiveMenu {
             AgeFilterService ageFilterService,
             WhitelistShieldService whitelistShieldService) {
         this(in, out, dryRunService, markReadService, trashSpamService,
-                categoryCleanerService, ageFilterService, whitelistShieldService, null);
+                categoryCleanerService, ageFilterService, whitelistShieldService, null, null);
     }
 
     public InteractiveMenu(
@@ -109,6 +113,21 @@ public class InteractiveMenu {
             AgeFilterService ageFilterService,
             WhitelistShieldService whitelistShieldService,
             TopSendersService topSendersService) {
+        this(in, out, dryRunService, markReadService, trashSpamService,
+                categoryCleanerService, ageFilterService, whitelistShieldService, topSendersService, null);
+    }
+
+    public InteractiveMenu(
+            InputStream in,
+            PrintStream out,
+            DryRunService dryRunService,
+            MarkReadService markReadService,
+            TrashSpamService trashSpamService,
+            CategoryCleanerService categoryCleanerService,
+            AgeFilterService ageFilterService,
+            WhitelistShieldService whitelistShieldService,
+            TopSendersService topSendersService,
+            AttachmentFinderService attachmentFinderService) {
         Objects.requireNonNull(in, "in must not be null");
         this.reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
         this.out = Objects.requireNonNull(out, "out must not be null");
@@ -119,6 +138,7 @@ public class InteractiveMenu {
         this.ageFilterService = ageFilterService;
         this.whitelistShieldService = whitelistShieldService;
         this.topSendersService = topSendersService;
+        this.attachmentFinderService = attachmentFinderService;
     }
 
     /**
@@ -140,6 +160,7 @@ public class InteractiveMenu {
                 case "5" -> handleAgeFilterClean();
                 case "6" -> handleWhitelistShieldClean();
                 case "7" -> handleTopSendersLeaderboard();
+                case "8" -> handleHeavyAttachmentFinder();
                 case "0" -> {
                     out.println("Goodbye!");
                     return;
@@ -150,6 +171,9 @@ public class InteractiveMenu {
     }
 
     private int maxMenuOption() {
+        if (attachmentFinderService != null) {
+            return 8;
+        }
         if (topSendersService != null) {
             return 7;
         }
@@ -183,6 +207,9 @@ public class InteractiveMenu {
         }
         if (topSendersService != null) {
             out.println("  7. Top Senders Leaderboard (who spams you most)");
+        }
+        if (attachmentFinderService != null) {
+            out.println("  8. Heavy Attachment Finder (larger:5M storage saver)");
         }
         out.println("  0. Exit");
         out.printf("Enter choice [0-%d]: ", maxMenuOption());
@@ -221,6 +248,75 @@ public class InteractiveMenu {
         out.println("==================================================");
         out.printf("Done! Marked %,d emails as read in %.1fs%n",
                 result.processedCount(), result.elapsedMs() / 1000.0);
+        out.println("==================================================\n");
+    }
+
+    private void handleHeavyAttachmentFinder() throws IOException, InterruptedException {
+        if (attachmentFinderService == null) {
+            out.println("Heavy Attachment Finder is not configured.\n");
+            return;
+        }
+
+        out.printf("Minimum attachment size in MB [default: %d]: ", AttachmentFinderService.DEFAULT_MIN_SIZE_MB);
+        String sizeInput = reader.readLine();
+        if (sizeInput == null) {
+            return;
+        }
+        int minSizeMb = AttachmentFinderService.DEFAULT_MIN_SIZE_MB;
+        if (!sizeInput.isBlank()) {
+            try {
+                minSizeMb = Integer.parseInt(sizeInput.trim());
+            } catch (NumberFormatException e) {
+                out.println("Invalid size. Please enter a positive integer.\n");
+                return;
+            }
+            if (minSizeMb <= 0) {
+                out.println("Invalid size. Please enter a positive integer.\n");
+                return;
+            }
+        }
+
+        out.println("Select action:");
+        out.println("  1. Archive (remove from Inbox)");
+        out.println("  2. Move to Trash");
+        out.print("Enter action [1-2]: ");
+        String actionChoice = reader.readLine();
+        if (actionChoice == null) {
+            return;
+        }
+        AttachmentCleanAction action = switch (actionChoice.trim()) {
+            case "1" -> AttachmentCleanAction.ARCHIVE;
+            case "2" -> AttachmentCleanAction.TRASH;
+            default -> null;
+        };
+        if (action == null) {
+            out.println("Invalid action choice.\n");
+            return;
+        }
+
+        AttachmentCleanResult preview = attachmentFinderService.preview(minSizeMb, action);
+        if (preview.matchedCount() == 0) {
+            out.printf("%nNo emails found matching [%s].%n%n", preview.query());
+            return;
+        }
+
+        String approx = preview.extrapolated() ? "~" : "";
+        out.printf("%nQuery [%s] matched %,d email(s) (estimated %s%s).%n",
+                preview.query(), preview.matchedCount(), approx, preview.formattedEstimatedStorage());
+        out.printf("Proceed with '%s' on %,d email(s)? [y/N]: ",
+                action.displayName(), preview.matchedCount());
+        String confirm = reader.readLine();
+        if (confirm == null || (!confirm.trim().equalsIgnoreCase("y") && !confirm.trim().equalsIgnoreCase("yes"))) {
+            out.println("Cancelled. 0 emails were modified.\n");
+            return;
+        }
+
+        AttachmentCleanResult result = attachmentFinderService.clean(minSizeMb, action);
+        out.println();
+        out.println("==================================================");
+        out.printf("Done! %s applied to %,d heavy email(s) (%s%s) in %.1fs%n",
+                action.displayName(), result.processedCount(), approx,
+                result.formattedEstimatedStorage(), result.elapsedMs() / 1000.0);
         out.println("==================================================\n");
     }
 

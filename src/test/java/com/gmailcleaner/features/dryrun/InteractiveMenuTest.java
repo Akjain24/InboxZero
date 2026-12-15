@@ -1,6 +1,7 @@
 package com.gmailcleaner.features.dryrun;
 
 import com.gmailcleaner.features.agefilter.AgeFilterService;
+import com.gmailcleaner.features.attachments.AttachmentFinderService;
 import com.gmailcleaner.features.category.CategoryCleanerService;
 import com.gmailcleaner.features.markread.MarkReadService;
 import com.gmailcleaner.features.topsenders.TopSendersService;
@@ -50,6 +51,7 @@ class InteractiveMenuTest {
     private AgeFilterService ageFilterService;
     private WhitelistShieldService whitelistShieldService;
     private TopSendersService topSendersService;
+    private AttachmentFinderService attachmentFinderService;
 
     @BeforeEach
     void setUp() {
@@ -61,6 +63,7 @@ class InteractiveMenuTest {
         ageFilterService = new AgeFilterService(batchService);
         whitelistShieldService = new WhitelistShieldService(batchService);
         topSendersService = new TopSendersService(batchService, gmailClient);
+        attachmentFinderService = new AttachmentFinderService(batchService, gmailClient);
     }
 
     @Test
@@ -449,6 +452,62 @@ class InteractiveMenuTest {
         String printed = output.toString(StandardCharsets.UTF_8);
         assertTrue(printed.contains("No emails matched [is:unread]."));
         verify(gmailClient, never()).batchModify(any());
+    }
+
+    @Test
+    void run_heavyAttachmentFinderConfirmedExecutesAfterPreview() throws IOException, InterruptedException {
+        when(gmailClient.listMessages("larger:5M", BatchExecutionService.MAX_PAGE_SIZE, null))
+                .thenReturn(new ListMessagesResponse().setMessages(List.of(
+                        new Message().setId("a1"),
+                        new Message().setId("a2")
+                )));
+        when(gmailClient.getMessageMinimal("a1")).thenReturn(new Message().setId("a1").setSizeEstimate(5_242_880));
+        when(gmailClient.getMessageMinimal("a2")).thenReturn(new Message().setId("a2").setSizeEstimate(5_242_880));
+
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        InteractiveMenu menu = menuWithAttachmentsForInput("8\n\n2\ny\n0\n", output);
+
+        menu.run();
+
+        String printed = output.toString(StandardCharsets.UTF_8);
+        assertTrue(printed.contains("matched 2 email(s) (estimated 10.0 MB)"));
+        assertTrue(printed.contains("Move to Trash applied to 2 heavy email(s) (10.0 MB)"));
+        ArgumentCaptor<BatchModifyMessagesRequest> captor =
+                ArgumentCaptor.forClass(BatchModifyMessagesRequest.class);
+        verify(gmailClient).batchModify(captor.capture());
+        assertEquals(List.of("a1", "a2"), captor.getValue().getIds());
+        assertEquals(List.of("TRASH"), captor.getValue().getAddLabelIds());
+    }
+
+    @Test
+    void run_heavyAttachmentFinderDeclinedCancelsWithoutMutating() throws IOException, InterruptedException {
+        when(gmailClient.listMessages("larger:10M", BatchExecutionService.MAX_PAGE_SIZE, null))
+                .thenReturn(new ListMessagesResponse().setMessages(List.of(new Message().setId("a1"))));
+        when(gmailClient.getMessageMinimal("a1")).thenReturn(new Message().setId("a1").setSizeEstimate(10_485_760));
+
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        InteractiveMenu menu = menuWithAttachmentsForInput("8\n10\n1\nn\n0\n", output);
+
+        menu.run();
+
+        String printed = output.toString(StandardCharsets.UTF_8);
+        assertTrue(printed.contains("Cancelled. 0 emails were modified."));
+        verify(gmailClient, never()).batchModify(any());
+    }
+
+    private InteractiveMenu menuWithAttachmentsForInput(String input, ByteArrayOutputStream output) {
+        return new InteractiveMenu(
+                new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)),
+                new PrintStream(output, true, StandardCharsets.UTF_8),
+                dryRunService,
+                markReadService,
+                trashSpamService,
+                categoryCleanerService,
+                ageFilterService,
+                whitelistShieldService,
+                topSendersService,
+                attachmentFinderService
+        );
     }
 
     private InteractiveMenu menuWithTopSendersForInput(String input, ByteArrayOutputStream output) {
