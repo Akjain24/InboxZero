@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { executeBatchMarkRead, fetchAllMatchingIds } from "@/lib/gmailApi";
+import {
+  executeBatchDelete,
+  executeBatchMarkRead,
+  executeBatchModify,
+  fetchAllMatchingIds,
+  fetchDryRunEstimate,
+} from "@/lib/gmailApi";
 
 describe("gmailApi", () => {
   afterEach(() => {
@@ -56,5 +62,60 @@ describe("gmailApi", () => {
     await expect(fetchAllMatchingIds("test-token", "is:unread")).rejects.toThrow(
       "Gmail API error (429)"
     );
+  });
+
+  it("estimates storage using minimal format without fetching bodies", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/messages?")) {
+        return new Response(
+          JSON.stringify({ messages: [{ id: "a" }, { id: "b" }, { id: "c" }] }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("format=minimal")) {
+        return new Response(JSON.stringify({ sizeEstimate: 2 * 1024 * 1024 }), { status: 200 });
+      }
+      return new Response("Not found", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const estimate = await fetchDryRunEstimate("test-token", "larger:5M", 2);
+    expect(estimate.matchedCount).toBe(3);
+    expect(estimate.extrapolated).toBe(true);
+    expect(estimate.estimatedMb).toBe(6);
+  });
+
+  it("supports batchModify for trash/archive and batchDelete for permanent purge", async () => {
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/messages?")) {
+        return new Response(JSON.stringify({ messages: [{ id: "x1" }, { id: "x2" }] }), {
+          status: 200,
+        });
+      }
+      if (url.endsWith("/messages/batchModify") || url.endsWith("/messages/batchDelete")) {
+        calls.push({ url, body: JSON.parse(String(init?.body)) });
+        return new Response(null, { status: 204 });
+      }
+      return new Response("Not found", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await executeBatchModify("test-token", "larger:5M", {
+      addLabelIds: ["TRASH"],
+      removeLabelIds: ["INBOX"],
+    });
+    await executeBatchDelete("test-token", "in:trash");
+
+    expect(calls[0].url).toContain("/messages/batchModify");
+    expect(calls[0].body).toEqual({
+      ids: ["x1", "x2"],
+      addLabelIds: ["TRASH"],
+      removeLabelIds: ["INBOX"],
+    });
+    expect(calls[1].url).toContain("/messages/batchDelete");
+    expect(calls[1].body).toEqual({ ids: ["x1", "x2"] });
   });
 });

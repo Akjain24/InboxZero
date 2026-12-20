@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildAttachmentQuery,
   buildGmailQuery,
+  buildTrashSpamQuery,
   calculateBatchPlan,
+  filterAttachmentItems,
   filterClusters,
+  filterTrashSpamClusters,
   formatCount,
   formatSizeMb,
+  type AttachmentItem,
   type SenderCluster,
+  type TrashSpamCluster,
 } from "@/lib/batchPlan";
 
 const FIXTURES: SenderCluster[] = [
@@ -99,5 +105,71 @@ describe("filterClusters & formatting", () => {
     expect(formatCount(14280)).toBe("14,280");
     expect(formatSizeMb(46.2)).toBe("46.2 MB");
     expect(formatSizeMb(1536)).toBe("1.5 GB");
+  });
+});
+
+describe("Trash/Spam and Attachment query & filter helpers", () => {
+  it("builds Trash/Spam queries matching backend scopes", () => {
+    expect(buildTrashSpamQuery("all")).toBe("in:trash OR in:spam");
+    expect(buildTrashSpamQuery("trash")).toBe("in:trash");
+    expect(buildTrashSpamQuery("spam")).toBe("in:spam");
+  });
+
+  it("builds Attachment queries with optional starred protection", () => {
+    expect(buildAttachmentQuery({ threshold: "5M", protectStarred: true })).toBe(
+      "larger:5M -is:starred"
+    );
+    expect(buildAttachmentQuery({ threshold: "25M", protectStarred: false })).toBe(
+      "larger:25M"
+    );
+  });
+
+  it("filters Trash/Spam clusters by bucket and non-zero count", () => {
+    const items: TrashSpamCluster[] = [
+      { id: "t1", label: "T1", bucket: "trash", messageCount: 10, totalSizeMb: 5, oldestDaysAgo: 4 },
+      { id: "s1", label: "S1", bucket: "spam", messageCount: 20, totalSizeMb: 8, oldestDaysAgo: 2 },
+      { id: "t0", label: "T0", bucket: "trash", messageCount: 0, totalSizeMb: 0, oldestDaysAgo: 1 },
+    ];
+    expect(filterTrashSpamClusters(items, "all").map((c) => c.id)).toEqual(["t1", "s1"]);
+    expect(filterTrashSpamClusters(items, "trash").map((c) => c.id)).toEqual(["t1"]);
+    expect(filterTrashSpamClusters(items, "spam").map((c) => c.id)).toEqual(["s1"]);
+  });
+
+  it("filters Heavy Attachment items by size threshold and starred protection", () => {
+    const items: AttachmentItem[] = [
+      {
+        id: "big",
+        senderName: "A",
+        subject: "Big",
+        filename: "big.mp4",
+        sizeMb: 28,
+        ageDays: 30,
+        starred: false,
+        protectedKeep: false,
+      },
+      {
+        id: "starred",
+        senderName: "B",
+        subject: "Tax",
+        filename: "tax.pdf",
+        sizeMb: 12,
+        ageDays: 40,
+        starred: true,
+        protectedKeep: true,
+      },
+      {
+        id: "small",
+        senderName: "C",
+        subject: "Small",
+        filename: "small.pdf",
+        sizeMb: 6,
+        ageDays: 10,
+        starred: false,
+        protectedKeep: false,
+      },
+    ];
+    expect(filterAttachmentItems(items, "5M", true).map((i) => i.id)).toEqual(["big", "small"]);
+    expect(filterAttachmentItems(items, "10M", false).map((i) => i.id)).toEqual(["big", "starred"]);
+    expect(filterAttachmentItems(items, "25M", true).map((i) => i.id)).toEqual(["big"]);
   });
 });

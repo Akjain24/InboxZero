@@ -6,17 +6,43 @@ import {
 } from "@/lib/batchPlan";
 
 const GMAIL_API_BASE = "https://gmail.googleapis.com/gmail/v1/users/me";
+const DEFAULT_SIZE_SAMPLE_LIMIT = 25;
 
 interface ListMessagesResponse {
   messages?: Array<{ id: string }>;
   nextPageToken?: string;
 }
 
-export interface MarkReadRunResult {
+interface MinimalMessageResponse {
+  id?: string;
+  sizeEstimate?: number;
+}
+
+export interface BatchRunResult {
   matchedCount: number;
   processedCount: number;
   elapsedMs: number;
 }
+
+export type MarkReadRunResult = BatchRunResult;
+
+export interface DryRunEstimate {
+  matchedCount: number;
+  estimatedMb: number;
+  extrapolated: boolean;
+}
+
+export interface BatchModifyOptions {
+  addLabelIds?: string[];
+  removeLabelIds?: string[];
+}
+
+export type BatchProgressCallback = (
+  processed: number,
+  total: number,
+  batch: number,
+  totalBatches: number
+) => void;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -88,14 +114,53 @@ export async function fetchAllMatchingIds(
 }
 
 /**
- * Removes the UNREAD label in chunks of 1,000 IDs with a 300ms pause between calls,
- * mirroring BatchExecutionService.batchModifyLabels.
+ * Counts matching messages and estimates storage using minimal metadata (`sizeEstimate`) only.
  */
-export async function executeBatchMarkRead(
+export async function fetchDryRunEstimate(
   token: string,
   query: string,
-  onBatchProgress?: (processed: number, total: number, batch: number, totalBatches: number) => void
-): Promise<MarkReadRunResult> {
+  sampleLimit = DEFAULT_SIZE_SAMPLE_LIMIT
+): Promise<DryRunEstimate> {
+  const ids = await fetchAllMatchingIds(token, query);
+  if (ids.length === 0) {
+    return { matchedCount: 0, estimatedMb: 0, extrapolated: false };
+  }
+
+  const sampleCount = Math.min(Math.max(0, sampleLimit), ids.length);
+  if (sampleCount === 0) {
+    return { matchedCount: ids.length, estimatedMb: 0, extrapolated: false };
+  }
+
+  const sampled = await Promise.all(
+    ids.slice(0, sampleCount).map(async (id) => {
+      const res = await gmailFetch(token, `/messages/${encodeURIComponent(id)}?format=minimal`);
+      const data = (await res.json()) as MinimalMessageResponse;
+      return typeof data.sizeEstimate === "number" && data.sizeEstimate > 0
+        ? data.sizeEstimate
+        : 0;
+    })
+  );
+
+  const sampledBytes = sampled.reduce((sum, bytes) => sum + bytes, 0);
+  const extrapolated = ids.length > sampleCount;
+  const totalBytes = extrapolated
+    ? (sampledBytes / sampleCount) * ids.length
+    : sampledBytes;
+
+  return {
+    matchedCount: ids.length,
+    estimatedMb: Number((totalBytes / (1024 * 1024)).toFixed(1)),
+    extrapolated,
+  };
+}
+
+async function runChunkedBatch(
+  token: string,
+  query: string,
+  path: string,
+  buildBody: (ids: string[]) => Record<string, unknown>,
+  onBatchProgress?: BatchProgressCallback
+): Promise<BatchRunResult> {
   const startedAt = Date.now();
   const ids = await fetchAllMatchingIds(token, query);
 
@@ -110,12 +175,9 @@ export async function executeBatchMarkRead(
     const batchNum = Math.floor(i / MAX_BATCH_SIZE) + 1;
     const chunk = ids.slice(i, i + MAX_BATCH_SIZE);
 
-    await gmailFetch(token, "/messages/batchModify", {
+    await gmailFetch(token, path, {
       method: "POST",
-      body: JSON.stringify({
-        ids: chunk,
-        removeLabelIds: [UNREAD_LABEL],
-      }),
+      body: JSON.stringify(buildBody(chunk)),
     });
 
     processed += chunk.length;
@@ -131,4 +193,67 @@ export async function executeBatchMarkRead(
     processedCount: processed,
     elapsedMs: Date.now() - startedAt,
   };
+}
+
+/**
+ * Updates Gmail labels in chunks of 1,000 IDs with a 300ms pause between calls,
+ * mirroring BatchExecutionService.batchModifyLabels.
+ */
+export async function executeBatchModify(
+  token: string,
+  query: string,
+  options: BatchModifyOptions,
+  onBatchProgress?: BatchProgressCallback
+): Promise<BatchRunResult> {
+  const addLabelIds = options.addLabelIds ?? [];
+  const removeLabelIds = options.removeLabelIds ?? [];
+  if (addLabelIds.length === 0 && removeLabelIds.length === 0) {
+    throw new Error("At least one label addition or removal is required.");
+  }
+
+  return runChunkedBatch(
+    token,
+    query,
+    "/messages/batchModify",
+    (ids) => ({
+      ids,
+      ...(addLabelIds.length > 0 ? { addLabelIds } : {}),
+      ...(removeLabelIds.length > 0 ? { removeLabelIds } : {}),
+    }),
+    onBatchProgress
+  );
+}
+
+/**
+ * Permanently deletes messages in chunks of 1,000 IDs,
+ * mirroring BatchExecutionService.batchDeleteMessages.
+ */
+export async function executeBatchDelete(
+  token: string,
+  query: string,
+  onBatchProgress?: BatchProgressCallback
+): Promise<BatchRunResult> {
+  return runChunkedBatch(
+    token,
+    query,
+    "/messages/batchDelete",
+    (ids) => ({ ids }),
+    onBatchProgress
+  );
+}
+
+/**
+ * Removes the UNREAD label in chunks of 1,000 IDs with a 300ms pause between calls.
+ */
+export async function executeBatchMarkRead(
+  token: string,
+  query: string,
+  onBatchProgress?: BatchProgressCallback
+): Promise<MarkReadRunResult> {
+  return executeBatchModify(
+    token,
+    query,
+    { removeLabelIds: [UNREAD_LABEL] },
+    onBatchProgress
+  );
 }

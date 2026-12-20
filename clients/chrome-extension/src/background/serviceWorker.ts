@@ -1,5 +1,10 @@
 import type { ExtensionRequest, ExtensionResponse } from "@/lib/extensionBridge";
-import { executeBatchMarkRead } from "@/lib/gmailApi";
+import {
+  executeBatchDelete,
+  executeBatchMarkRead,
+  executeBatchModify,
+  fetchDryRunEstimate,
+} from "@/lib/gmailApi";
 
 async function getOAuthToken(interactive: boolean): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -26,6 +31,30 @@ async function getOAuthToken(interactive: boolean): Promise<string> {
   });
 }
 
+function runWithAuth<T>(
+  work: (token: string) => Promise<T>,
+  wrapResult: (value: T) => ExtensionResponse,
+  sendResponse: (response: ExtensionResponse) => void
+): true {
+  getOAuthToken(true)
+    .then(work)
+    .then((value) => sendResponse(wrapResult(value)))
+    .catch((err: unknown) => {
+      const messageText = err instanceof Error ? err.message : "Gmail operation failed.";
+      sendResponse({ ok: false, error: messageText });
+    });
+  return true;
+}
+
+function requireQuery(raw: unknown, sendResponse: (response: ExtensionResponse) => void): string | null {
+  const query = typeof raw === "string" ? raw.trim() : "";
+  if (!query) {
+    sendResponse({ ok: false, error: "Query is required." });
+    return null;
+  }
+  return query;
+}
+
 chrome.runtime.onMessage.addListener(
   (
     message: ExtensionRequest,
@@ -44,21 +73,46 @@ chrome.runtime.onMessage.addListener(
       return true;
     }
 
-    if (message.type === "EXECUTE_MARK_READ") {
-      const query = typeof message.query === "string" ? message.query.trim() : "";
-      if (!query) {
-        sendResponse({ ok: false, error: "Query is required." });
-        return false;
-      }
+    if (message.type === "DRY_RUN_PREVIEW") {
+      const query = requireQuery(message.query, sendResponse);
+      if (!query) return false;
+      return runWithAuth(
+        (token) => fetchDryRunEstimate(token, query),
+        (estimate) => ({ ok: true, estimate }),
+        sendResponse
+      );
+    }
 
-      getOAuthToken(true)
-        .then((token) => executeBatchMarkRead(token, query))
-        .then((result) => sendResponse({ ok: true, result }))
-        .catch((err: unknown) => {
-          const messageText = err instanceof Error ? err.message : "Cleanup failed.";
-          sendResponse({ ok: false, error: messageText });
-        });
-      return true;
+    if (message.type === "EXECUTE_MARK_READ") {
+      const query = requireQuery(message.query, sendResponse);
+      if (!query) return false;
+      return runWithAuth(
+        (token) => executeBatchMarkRead(token, query),
+        (result) => ({ ok: true, result }),
+        sendResponse
+      );
+    }
+
+    if (message.type === "EXECUTE_BATCH_MODIFY") {
+      const query = requireQuery(message.query, sendResponse);
+      if (!query) return false;
+      const addLabelIds = Array.isArray(message.addLabelIds) ? message.addLabelIds : [];
+      const removeLabelIds = Array.isArray(message.removeLabelIds) ? message.removeLabelIds : [];
+      return runWithAuth(
+        (token) => executeBatchModify(token, query, { addLabelIds, removeLabelIds }),
+        (result) => ({ ok: true, result }),
+        sendResponse
+      );
+    }
+
+    if (message.type === "EXECUTE_BATCH_DELETE") {
+      const query = requireQuery(message.query, sendResponse);
+      if (!query) return false;
+      return runWithAuth(
+        (token) => executeBatchDelete(token, query),
+        (result) => ({ ok: true, result }),
+        sendResponse
+      );
     }
 
     sendResponse({ ok: false, error: "Unsupported message type." });

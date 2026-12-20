@@ -119,3 +119,93 @@ export function formatSizeMb(sizeMb: number): string {
   }
   return `${safe.toFixed(1)} MB`;
 }
+
+export type PopupMode = "unread" | "trash-spam" | "attachments";
+export type TrashSpamBucket = "all" | "trash" | "spam";
+export type AttachmentThreshold = "5M" | "10M" | "25M";
+export type AttachmentAction = "ARCHIVE" | "TRASH";
+
+export interface TrashSpamCluster {
+  id: string;
+  label: string;
+  bucket: "trash" | "spam";
+  messageCount: number;
+  totalSizeMb: number;
+  oldestDaysAgo: number;
+}
+
+export interface AttachmentItem {
+  id: string;
+  senderName: string;
+  subject: string;
+  filename: string;
+  sizeMb: number;
+  ageDays: number;
+  starred: boolean;
+  protectedKeep: boolean;
+}
+
+export const ATTACHMENT_MIN_MB: Record<AttachmentThreshold, number> = {
+  "5M": 5,
+  "10M": 10,
+  "25M": 25,
+};
+
+export const ATTACHMENT_ACTION_CONFIG: Record<
+  AttachmentAction,
+  { label: string; addLabelIds: string[]; removeLabelIds: string[] }
+> = {
+  ARCHIVE: {
+    label: "Archive",
+    addLabelIds: [],
+    removeLabelIds: ["INBOX"],
+  },
+  TRASH: {
+    label: "Move to Trash",
+    addLabelIds: ["TRASH"],
+    removeLabelIds: ["INBOX"],
+  },
+};
+
+/** Mirrors TrashSpamScope queries in com.gmailcleaner.features.trashspam.TrashSpamScope. */
+export function buildTrashSpamQuery(bucket: TrashSpamBucket): string {
+  if (bucket === "trash") return "in:trash";
+  if (bucket === "spam") return "in:spam";
+  return "in:trash OR in:spam";
+}
+
+/** Mirrors AttachmentFinderService.buildQuery (`larger:XM`) with optional starred exclusion. */
+export function buildAttachmentQuery(options: {
+  threshold: AttachmentThreshold;
+  protectStarred: boolean;
+}): string {
+  const parts = [`larger:${options.threshold}`];
+  if (options.protectStarred) {
+    parts.push("-is:starred");
+  }
+  return parts.join(" ");
+}
+
+export function filterTrashSpamClusters(
+  clusters: TrashSpamCluster[],
+  bucket: TrashSpamBucket
+): TrashSpamCluster[] {
+  return clusters.filter((c) => {
+    if (c.messageCount <= 0) return false;
+    if (bucket !== "all" && c.bucket !== bucket) return false;
+    return true;
+  });
+}
+
+export function filterAttachmentItems(
+  items: AttachmentItem[],
+  threshold: AttachmentThreshold,
+  protectStarred: boolean
+): AttachmentItem[] {
+  const minMb = ATTACHMENT_MIN_MB[threshold];
+  return items.filter((item) => {
+    if (item.sizeMb < minMb) return false;
+    if (protectStarred && item.starred) return false;
+    return true;
+  });
+}
