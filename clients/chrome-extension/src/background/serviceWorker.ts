@@ -1,5 +1,9 @@
 import type { ExtensionRequest, ExtensionResponse } from "@/lib/extensionBridge";
-import { executeBatchMarkRead } from "@/lib/gmailApi";
+import {
+  executeBatchMarkRead,
+  executeBatchModify,
+  scanTopSenders,
+} from "@/lib/gmailApi";
 
 async function getOAuthToken(interactive: boolean): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -26,6 +30,19 @@ async function getOAuthToken(interactive: boolean): Promise<string> {
   });
 }
 
+function handleAsync(
+  promise: Promise<ExtensionResponse>,
+  sendResponse: (response: ExtensionResponse) => void
+): boolean {
+  promise
+    .then(sendResponse)
+    .catch((err: unknown) => {
+      const messageText = err instanceof Error ? err.message : "Cleanup failed.";
+      sendResponse({ ok: false, error: messageText });
+    });
+  return true;
+}
+
 chrome.runtime.onMessage.addListener(
   (
     message: ExtensionRequest,
@@ -38,10 +55,12 @@ chrome.runtime.onMessage.addListener(
     }
 
     if (message.type === "PING") {
-      getOAuthToken(false)
-        .then(() => sendResponse({ ok: true, connected: true }))
-        .catch(() => sendResponse({ ok: true, connected: false }));
-      return true;
+      return handleAsync(
+        getOAuthToken(false)
+          .then(() => ({ ok: true as const, connected: true }))
+          .catch(() => ({ ok: true as const, connected: false })),
+        sendResponse
+      );
     }
 
     if (message.type === "EXECUTE_MARK_READ") {
@@ -50,15 +69,50 @@ chrome.runtime.onMessage.addListener(
         sendResponse({ ok: false, error: "Query is required." });
         return false;
       }
+      return handleAsync(
+        getOAuthToken(true)
+          .then((token) => executeBatchMarkRead(token, query))
+          .then((result) => ({ ok: true as const, result })),
+        sendResponse
+      );
+    }
 
-      getOAuthToken(true)
-        .then((token) => executeBatchMarkRead(token, query))
-        .then((result) => sendResponse({ ok: true, result }))
-        .catch((err: unknown) => {
-          const messageText = err instanceof Error ? err.message : "Cleanup failed.";
-          sendResponse({ ok: false, error: messageText });
-        });
-      return true;
+    if (message.type === "EXECUTE_BATCH_MODIFY") {
+      const query = typeof message.query === "string" ? message.query.trim() : "";
+      const addLabelIds = Array.isArray(message.addLabelIds)
+        ? message.addLabelIds
+        : [];
+      const removeLabelIds = Array.isArray(message.removeLabelIds)
+        ? message.removeLabelIds
+        : [];
+      if (!query) {
+        sendResponse({ ok: false, error: "Query is required." });
+        return false;
+      }
+      return handleAsync(
+        getOAuthToken(true)
+          .then((token) =>
+            executeBatchModify(token, query, addLabelIds, removeLabelIds)
+          )
+          .then((result) => ({ ok: true as const, result })),
+        sendResponse
+      );
+    }
+
+    if (message.type === "SCAN_TOP_SENDERS") {
+      const query = typeof message.query === "string" ? message.query.trim() : "";
+      if (!query) {
+        sendResponse({ ok: false, error: "Query is required." });
+        return false;
+      }
+      return handleAsync(
+        getOAuthToken(true)
+          .then((token) =>
+            scanTopSenders(token, query, message.scanLimit, message.topN)
+          )
+          .then((scanResult) => ({ ok: true as const, scanResult })),
+        sendResponse
+      );
     }
 
     sendResponse({ ok: false, error: "Unsupported message type." });

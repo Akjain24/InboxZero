@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { executeBatchMarkRead, fetchAllMatchingIds } from "@/lib/gmailApi";
+import {
+  executeBatchMarkRead,
+  executeBatchModify,
+  fetchAllMatchingIds,
+  scanTopSenders,
+} from "@/lib/gmailApi";
 
 describe("gmailApi", () => {
   afterEach(() => {
@@ -56,5 +61,99 @@ describe("gmailApi", () => {
     await expect(fetchAllMatchingIds("test-token", "is:unread")).rejects.toThrow(
       "Gmail API error (429)"
     );
+  });
+
+  it("applies custom addLabelIds and removeLabelIds in executeBatchModify", async () => {
+    const batchBodies: Array<{
+      ids: string[];
+      addLabelIds?: string[];
+      removeLabelIds?: string[];
+    }> = [];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes("/messages?")) {
+          return new Response(
+            JSON.stringify({ messages: [{ id: "m-1" }, { id: "m-2" }] }),
+            { status: 200 }
+          );
+        }
+        if (url.endsWith("/messages/batchModify")) {
+          batchBodies.push(JSON.parse(String(init?.body)));
+          return new Response(null, { status: 204 });
+        }
+        return new Response("Not found", { status: 404 });
+      })
+    );
+
+    const res = await executeBatchModify(
+      "test-token",
+      "from:store-news@amazon.in",
+      ["TRASH"],
+      ["INBOX"]
+    );
+
+    expect(res.processedCount).toBe(2);
+    expect(batchBodies).toEqual([
+      {
+        ids: ["m-1", "m-2"],
+        addLabelIds: ["TRASH"],
+        removeLabelIds: ["INBOX"],
+      },
+    ]);
+  });
+
+  it("scans header-only metadata and ranks top senders", async () => {
+    const requestedUrls: string[] = [];
+    const metadataById: Record<string, { from: string; sizeEstimate: number }> = {
+      m1: { from: '"Amazon Deals" <store-news@amazon.in>', sizeEstimate: 1024 * 512 },
+      m2: { from: '"Amazon Deals" <store-news@amazon.in>', sizeEstimate: 1024 * 512 },
+      m3: { from: "notifications@github.com", sizeEstimate: 1024 * 256 },
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        requestedUrls.push(url);
+        if (url.includes("/messages?")) {
+          return new Response(
+            JSON.stringify({
+              messages: [{ id: "m1" }, { id: "m2" }, { id: "m3" }],
+              resultSizeEstimate: 3,
+            }),
+            { status: 200 }
+          );
+        }
+        const id = Object.keys(metadataById).find((k) => url.includes(`/messages/${k}?`));
+        if (id) {
+          const item = metadataById[id];
+          return new Response(
+            JSON.stringify({
+              id,
+              sizeEstimate: item.sizeEstimate,
+              payload: { headers: [{ name: "From", value: item.from }] },
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response("Not found", { status: 404 });
+      })
+    );
+
+    const scan = await scanTopSenders("test-token", "is:unread", 10, 5);
+    expect(scan.scannedCount).toBe(3);
+    expect(scan.senders.map((s) => [s.email, s.totalCount])).toEqual([
+      ["store-news@amazon.in", 2],
+      ["notifications@github.com", 1],
+    ]);
+    expect(scan.senders[0].totalSizeMb).toBe(1.0);
+    expect(
+      requestedUrls
+        .filter((u) => u.includes("format=metadata"))
+        .every((u) => u.includes("metadataHeaders=From"))
+    ).toBe(true);
   });
 });
