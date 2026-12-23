@@ -86,6 +86,19 @@ describe("buildGmailQuery", () => {
       })
     ).toBe("is:unread category:promotions older_than:90d from:news@example.com");
   });
+
+  it("appends VIP Shield exclusions without duplicating -is:starred", () => {
+    expect(
+      buildGmailQuery({
+        category: "Updates",
+        age: "30d",
+        protectStarred: true,
+        exclusions: ["-is:starred", "-category:primary", "-from:receipts@stripe.com"],
+      })
+    ).toBe(
+      "is:unread category:updates older_than:30d -is:starred -category:primary -from:receipts@stripe.com"
+    );
+  });
 });
 
 describe("filterClusters & formatting", () => {

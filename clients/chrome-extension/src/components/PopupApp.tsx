@@ -10,6 +10,7 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
+import { VipShieldPanel } from "@/components/VipShieldPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SAMPLE_SENDERS } from "@/data/sampleSenders";
@@ -26,6 +27,16 @@ import {
   type SenderCluster,
 } from "@/lib/batchPlan";
 import { isExtensionRuntime, runLiveMarkRead } from "@/lib/extensionBridge";
+import {
+  buildExclusionTokens,
+  DEFAULT_SHIELD_CONFIG,
+  isSenderProtectedByShield,
+  loadShieldConfig,
+  resetShieldConfig,
+  saveShieldConfig,
+  type ShieldStorageSource,
+  type VipShieldConfig,
+} from "@/lib/vipShield";
 import { cn } from "@/lib/utils";
 
 const CATEGORIES: MailCategory[] = ["All", "Promotions", "Updates", "Social"];
@@ -49,14 +60,21 @@ interface UndoState {
   elapsedSec: string;
 }
 
+type PopupTab = "mark-read" | "vip-shield";
+
 export function PopupApp() {
   const inExtension = useMemo(() => isExtensionRuntime(), []);
   const [liveMode, setLiveMode] = useState(false);
+  const [activeTab, setActiveTab] = useState<PopupTab>("mark-read");
 
-  const [clusters, setClusters] = useState<SenderCluster[]>(SAMPLE_SENDERS);
+  const [shieldConfig, setShieldConfig] = useState<VipShieldConfig>(DEFAULT_SHIELD_CONFIG);
+  const [shieldStorageSource, setShieldStorageSource] = useState<ShieldStorageSource>("default");
+
+  const [clusters, setClusters] = useState<SenderCluster[]>(() =>
+    SAMPLE_SENDERS.map((cluster) => ({ ...cluster, protectedVip: false }))
+  );
   const [category, setCategory] = useState<MailCategory>("All");
   const [age, setAge] = useState<AgeFilter>("all");
-  const [protectStarred, setProtectStarred] = useState(true);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(
     () => new Set(["github", "linkedin"])
   );
@@ -69,16 +87,50 @@ export function PopupApp() {
   const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    let active = true;
+    loadShieldConfig().then(({ config, source }) => {
+      if (!active) return;
+      setShieldConfig(config);
+      setShieldStorageSource(source);
+    });
     return () => {
+      active = false;
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
       }
     };
   }, []);
 
+  function updateShieldConfig(next: VipShieldConfig) {
+    setConfirming(false);
+    setShieldConfig(next);
+    void saveShieldConfig(next).then((persistedIn) => {
+      if (persistedIn === "chrome" || persistedIn === "local") {
+        setShieldStorageSource(persistedIn);
+      }
+    });
+  }
+
+  function handleResetShield() {
+    setConfirming(false);
+    void resetShieldConfig().then((fresh) => {
+      setShieldConfig(fresh);
+    });
+  }
+
+  const effectiveClusters = useMemo(
+    () =>
+      clusters.map((cluster) => ({
+        ...cluster,
+        protectedVip:
+          cluster.protectedVip || isSenderProtectedByShield(cluster.senderEmail, shieldConfig),
+      })),
+    [clusters, shieldConfig]
+  );
+
   const visibleClusters = useMemo(
-    () => filterClusters(clusters, category, age),
-    [clusters, category, age]
+    () => filterClusters(effectiveClusters, category, age),
+    [effectiveClusters, category, age]
   );
 
   const selectableVisible = useMemo(
@@ -106,27 +158,34 @@ export function PopupApp() {
 
   const shieldedCount = useMemo(
     () =>
-      clusters
+      effectiveClusters
         .filter((c) => c.protectedVip && c.unreadCount > 0)
         .reduce((sum, c) => sum + c.unreadCount, 0),
-    [clusters]
+    [effectiveClusters]
   );
 
   const batchPlan = useMemo(() => calculateBatchPlan(selectedCount), [selectedCount]);
+
+  const exclusionTokens = useMemo(() => buildExclusionTokens(shieldConfig), [shieldConfig]);
+  const activeShieldRuleCount = useMemo(
+    () => shieldConfig.rules.filter((rule) => rule.active).length,
+    [shieldConfig.rules]
+  );
 
   const liveQuery = useMemo(
     () =>
       buildGmailQuery({
         category,
         age,
-        protectStarred,
+        protectStarred: shieldConfig.guards.protectStarred,
+        exclusions: exclusionTokens,
       }),
-    [category, age, protectStarred]
+    [category, age, shieldConfig.guards.protectStarred, exclusionTokens]
   );
 
   const totalRemainingUnread = useMemo(
-    () => clusters.reduce((sum, c) => sum + c.unreadCount, 0),
-    [clusters]
+    () => effectiveClusters.reduce((sum, c) => sum + c.unreadCount, 0),
+    [effectiveClusters]
   );
 
   const allVisibleSelected =
@@ -159,14 +218,42 @@ export function PopupApp() {
     });
   }
 
-  function toggleVipShield(id: string) {
+  function toggleVipShield(cluster: SenderCluster) {
     setConfirming(false);
-    setClusters((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, protectedVip: !c.protectedVip } : c))
+    const normalizedEmail = cluster.senderEmail.trim().toLowerCase();
+    const existingSenderRule = shieldConfig.rules.find(
+      (rule) => rule.type === "sender" && rule.pattern.toLowerCase() === normalizedEmail
     );
+
+    if (existingSenderRule) {
+      updateShieldConfig({
+        ...shieldConfig,
+        rules: shieldConfig.rules.map((rule) =>
+          rule.id === existingSenderRule.id ? { ...rule, active: !rule.active } : rule
+        ),
+      });
+    } else if (isSenderProtectedByShield(cluster.senderEmail, shieldConfig)) {
+      // Covered by a domain rule; take the user to VIP Shield instead of adding a duplicate sender rule.
+      setActiveTab("vip-shield");
+      return;
+    } else {
+      updateShieldConfig({
+        ...shieldConfig,
+        rules: [
+          {
+            id: `rule-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            type: "sender",
+            pattern: normalizedEmail,
+            active: true,
+          },
+          ...shieldConfig.rules,
+        ],
+      });
+    }
+
     setSelectedIds((prev) => {
       const next = new Set(prev);
-      next.delete(id);
+      next.delete(cluster.id);
       return next;
     });
   }
@@ -272,10 +359,9 @@ export function PopupApp() {
     setConfirming(false);
     setErrorMessage(null);
     setUndoState(null);
-    setClusters(SAMPLE_SENDERS);
+    setClusters(SAMPLE_SENDERS.map((cluster) => ({ ...cluster, protectedVip: false })));
     setCategory("All");
     setAge("all");
-    setProtectStarred(true);
     setSelectedIds(new Set(["github", "linkedin"]));
   }
 
@@ -313,7 +399,7 @@ export function PopupApp() {
                 className={cn(
                   "rounded-md border px-2 py-1 font-mono text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   liveMode
-                    ? "border-[#0F766E]/40 bg-[#0F766E]/10 text-[#0F766E]"
+                    ? "border-[#0F766E]/40 bg-[#0F766E]/10 text-[#115E59]"
                     : "border-border bg-secondary text-muted-foreground hover:text-foreground"
                 )}
               >
@@ -325,6 +411,57 @@ export function PopupApp() {
               </Badge>
             )}
           </header>
+
+          {/* Mode Switcher */}
+          <nav
+            aria-label="Popup views"
+            className="grid grid-cols-2 gap-1.5 border-b border-border bg-secondary/30 px-4 py-2"
+          >
+            <button
+              type="button"
+              onClick={() => setActiveTab("mark-read")}
+              aria-current={activeTab === "mark-read" ? "page" : undefined}
+              className={cn(
+                "flex items-center justify-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                activeTab === "mark-read"
+                  ? "border-border bg-card text-foreground shadow-sm"
+                  : "border-transparent text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <MailCheck className="h-3.5 w-3.5" />
+              <span>Mark Read</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setConfirming(false);
+                setActiveTab("vip-shield");
+              }}
+              aria-current={activeTab === "vip-shield" ? "page" : undefined}
+              className={cn(
+                "flex items-center justify-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                activeTab === "vip-shield"
+                  ? "border-border bg-card text-foreground shadow-sm"
+                  : "border-transparent text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <Shield className="h-3.5 w-3.5" />
+              <span>VIP Shield</span>
+              <span className="rounded bg-[#0F766E]/10 px-1.5 py-0 font-mono text-[10px] font-semibold tabular-nums text-[#115E59]">
+                {activeShieldRuleCount}
+              </span>
+            </button>
+          </nav>
+
+          {activeTab === "vip-shield" ? (
+            <VipShieldPanel
+              config={shieldConfig}
+              storageSource={shieldStorageSource}
+              onChange={updateShieldConfig}
+              onReset={handleResetShield}
+            />
+          ) : (
+            <>
 
           {/* Dry-Run KPI Strip */}
           <section className="space-y-2.5 border-b border-border bg-secondary/40 px-4 py-3">
@@ -430,8 +567,16 @@ export function PopupApp() {
               <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-muted-foreground">
                 <input
                   type="checkbox"
-                  checked={protectStarred}
-                  onChange={(e) => setProtectStarred(e.target.checked)}
+                  checked={shieldConfig.guards.protectStarred}
+                  onChange={(e) =>
+                    updateShieldConfig({
+                      ...shieldConfig,
+                      guards: {
+                        ...shieldConfig.guards,
+                        protectStarred: e.target.checked,
+                      },
+                    })
+                  }
                   className="h-3.5 w-3.5 rounded border-border accent-[#0F766E]"
                 />
                 <span>Skip starred</span>
@@ -450,9 +595,16 @@ export function PopupApp() {
               >
                 {allVisibleSelected ? "Clear visible" : `Select visible (${selectableVisible.length})`}
               </button>
-              <span className="font-mono tabular-nums">
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirming(false);
+                  setActiveTab("vip-shield");
+                }}
+                className="font-mono tabular-nums text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+              >
                 {formatCount(shieldedCount)} VIP shielded
-              </span>
+              </button>
             </div>
 
             {visibleClusters.length === 0 ? (
@@ -537,19 +689,19 @@ export function PopupApp() {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            toggleVipShield(cluster.id);
+                            toggleVipShield(cluster);
                           }}
                           disabled={running !== null}
-                          title={cluster.protectedVip ? "Remove VIP shield" : "Protect as VIP"}
+                          title={cluster.protectedVip ? "Toggle VIP shield" : "Protect sender in VIP Shield"}
                           aria-label={
                             cluster.protectedVip
-                              ? `Remove VIP shield from ${cluster.senderName}`
+                              ? `Toggle VIP shield for ${cluster.senderName}`
                               : `Protect ${cluster.senderName} as VIP`
                           }
                           className={cn(
                             "rounded p-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                             cluster.protectedVip
-                              ? "bg-[#0F766E]/10 text-[#0F766E]"
+                              ? "bg-[#0F766E]/10 text-[#115E59]"
                               : "text-muted-foreground hover:bg-secondary hover:text-foreground"
                           )}
                         >
@@ -711,6 +863,8 @@ export function PopupApp() {
               <span>Reads headers and IDs only. Email bodies stay in Gmail.</span>
             </div>
           </footer>
+            </>
+          )}
         </div>
       </div>
     </MotionConfig>

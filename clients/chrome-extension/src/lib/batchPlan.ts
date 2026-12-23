@@ -61,6 +61,7 @@ export function buildGmailQuery(options: {
   age: AgeFilter;
   protectStarred: boolean;
   senderEmail?: string;
+  exclusions?: string[];
 }): string {
   const parts = [UNREAD_QUERY];
 
@@ -75,6 +76,14 @@ export function buildGmailQuery(options: {
   }
   if (options.senderEmail && options.senderEmail.trim().length > 0) {
     parts.push(`from:${options.senderEmail.trim()}`);
+  }
+  if (options.exclusions) {
+    for (const token of options.exclusions) {
+      const clean = token.trim();
+      if (clean.length > 0 && !parts.includes(clean)) {
+        parts.push(clean);
+      }
+    }
   }
 
   return parts.join(" ");
