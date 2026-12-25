@@ -88,14 +88,22 @@ export async function fetchAllMatchingIds(
 }
 
 /**
- * Removes the UNREAD label in chunks of 1,000 IDs with a 300ms pause between calls,
- * mirroring BatchExecutionService.batchModifyLabels.
+ * Modifies labels across all messages matching `query` in chunks of 1,000 IDs
+ * with a 300ms pause between calls, mirroring BatchExecutionService.batchModifyLabels.
  */
-export async function executeBatchMarkRead(
+export async function executeBatchModify(
   token: string,
   query: string,
+  addLabelIds: string[],
+  removeLabelIds: string[],
   onBatchProgress?: (processed: number, total: number, batch: number, totalBatches: number) => void
 ): Promise<MarkReadRunResult> {
+  const cleanAdd = addLabelIds.map((id) => id.trim()).filter(Boolean);
+  const cleanRemove = removeLabelIds.map((id) => id.trim()).filter(Boolean);
+  if (cleanAdd.length === 0 && cleanRemove.length === 0) {
+    throw new Error("At least one label addition or removal is required.");
+  }
+
   const startedAt = Date.now();
   const ids = await fetchAllMatchingIds(token, query);
 
@@ -109,13 +117,15 @@ export async function executeBatchMarkRead(
   for (let i = 0; i < ids.length; i += MAX_BATCH_SIZE) {
     const batchNum = Math.floor(i / MAX_BATCH_SIZE) + 1;
     const chunk = ids.slice(i, i + MAX_BATCH_SIZE);
+    const body: { ids: string[]; addLabelIds?: string[]; removeLabelIds?: string[] } = {
+      ids: chunk,
+    };
+    if (cleanAdd.length > 0) body.addLabelIds = cleanAdd;
+    if (cleanRemove.length > 0) body.removeLabelIds = cleanRemove;
 
     await gmailFetch(token, "/messages/batchModify", {
       method: "POST",
-      body: JSON.stringify({
-        ids: chunk,
-        removeLabelIds: [UNREAD_LABEL],
-      }),
+      body: JSON.stringify(body),
     });
 
     processed += chunk.length;
@@ -131,4 +141,16 @@ export async function executeBatchMarkRead(
     processedCount: processed,
     elapsedMs: Date.now() - startedAt,
   };
+}
+
+/**
+ * Removes the UNREAD label in chunks of 1,000 IDs with a 300ms pause between calls,
+ * mirroring BatchExecutionService.batchModifyLabels.
+ */
+export async function executeBatchMarkRead(
+  token: string,
+  query: string,
+  onBatchProgress?: (processed: number, total: number, batch: number, totalBatches: number) => void
+): Promise<MarkReadRunResult> {
+  return executeBatchModify(token, query, [], [UNREAD_LABEL], onBatchProgress);
 }

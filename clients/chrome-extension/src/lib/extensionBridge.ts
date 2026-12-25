@@ -2,7 +2,13 @@ import type { MarkReadRunResult } from "@/lib/gmailApi";
 
 export type ExtensionRequest =
   | { type: "PING" }
-  | { type: "EXECUTE_MARK_READ"; query: string };
+  | { type: "EXECUTE_MARK_READ"; query: string }
+  | {
+      type: "EXECUTE_BATCH_MODIFY";
+      query: string;
+      addLabelIds: string[];
+      removeLabelIds: string[];
+    };
 
 export type ExtensionResponse =
   | { ok: true; connected: boolean }
@@ -17,15 +23,12 @@ export function isExtensionRuntime(): boolean {
   );
 }
 
-export async function runLiveMarkRead(query: string): Promise<MarkReadRunResult> {
+async function sendExtensionMessage(request: ExtensionRequest): Promise<ExtensionResponse> {
   if (!isExtensionRuntime()) {
     throw new Error("Chrome extension runtime is unavailable in standalone browser preview.");
   }
 
-  const response = (await chrome.runtime.sendMessage({
-    type: "EXECUTE_MARK_READ",
-    query,
-  } satisfies ExtensionRequest)) as ExtensionResponse | undefined;
+  const response = (await chrome.runtime.sendMessage(request)) as ExtensionResponse | undefined;
 
   if (!response) {
     throw new Error("No response from background service worker.");
@@ -33,9 +36,33 @@ export async function runLiveMarkRead(query: string): Promise<MarkReadRunResult>
   if (!response.ok) {
     throw new Error(response.error);
   }
+  return response;
+}
+
+export async function runLiveMarkRead(query: string): Promise<MarkReadRunResult> {
+  const response = await sendExtensionMessage({
+    type: "EXECUTE_MARK_READ",
+    query,
+  });
   if (!("result" in response)) {
     throw new Error("Unexpected response from background service worker.");
   }
+  return response.result;
+}
 
+export async function runLiveBatchModify(
+  query: string,
+  addLabelIds: string[],
+  removeLabelIds: string[]
+): Promise<MarkReadRunResult> {
+  const response = await sendExtensionMessage({
+    type: "EXECUTE_BATCH_MODIFY",
+    query,
+    addLabelIds,
+    removeLabelIds,
+  });
+  if (!("result" in response)) {
+    throw new Error("Unexpected response from background service worker.");
+  }
   return response.result;
 }

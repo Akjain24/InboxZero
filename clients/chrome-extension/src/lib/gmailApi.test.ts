@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { executeBatchMarkRead, fetchAllMatchingIds } from "@/lib/gmailApi";
+import { executeBatchMarkRead, executeBatchModify, fetchAllMatchingIds } from "@/lib/gmailApi";
 
 describe("gmailApi", () => {
   afterEach(() => {
@@ -56,5 +56,47 @@ describe("gmailApi", () => {
     await expect(fetchAllMatchingIds("test-token", "is:unread")).rejects.toThrow(
       "Gmail API error (429)"
     );
+  });
+
+  it("supports custom add/remove label sets via executeBatchModify", async () => {
+    const batchBodies: Array<{ ids: string[]; addLabelIds?: string[]; removeLabelIds?: string[] }> =
+      [];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes("/messages?")) {
+          return new Response(JSON.stringify({ messages: [{ id: "m1" }, { id: "m2" }] }), {
+            status: 200,
+          });
+        }
+        if (url.endsWith("/messages/batchModify")) {
+          batchBodies.push(JSON.parse(String(init?.body)));
+          return new Response(null, { status: 204 });
+        }
+        return new Response("Not found", { status: 404 });
+      })
+    );
+
+    const result = await executeBatchModify(
+      "test-token",
+      "category:promotions",
+      ["TRASH"],
+      ["INBOX"]
+    );
+
+    expect(result.processedCount).toBe(2);
+    expect(batchBodies).toEqual([
+      {
+        ids: ["m1", "m2"],
+        addLabelIds: ["TRASH"],
+        removeLabelIds: ["INBOX"],
+      },
+    ]);
+
+    await expect(
+      executeBatchModify("test-token", "category:promotions", [], [])
+    ).rejects.toThrow("At least one label addition or removal is required.");
   });
 });
