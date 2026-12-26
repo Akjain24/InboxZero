@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { executeBatchMarkRead, fetchAllMatchingIds } from "@/lib/gmailApi";
+import {
+  executeBatchMarkRead,
+  fetchAllMatchingIds,
+  fetchDryRunPreview,
+} from "@/lib/gmailApi";
 
 describe("gmailApi", () => {
   afterEach(() => {
@@ -56,5 +60,80 @@ describe("gmailApi", () => {
     await expect(fetchAllMatchingIds("test-token", "is:unread")).rejects.toThrow(
       "Gmail API error (429)"
     );
+  });
+
+  it("fetches header-only metadata previews for dry-run queries", async () => {
+    const fetchedUrls: string[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      fetchedUrls.push(url);
+      if (url.includes("/messages?")) {
+        return new Response(
+          JSON.stringify({
+            messages: [{ id: "m-1" }, { id: "m-2" }, { id: "m-3" }],
+          }),
+          { status: 200 }
+        );
+      }
+
+      if (url.includes("/messages/m-1?")) {
+        return new Response(
+          JSON.stringify({
+            id: "m-1",
+            snippet: "Build succeeded",
+            payload: {
+              headers: [
+                { name: "From", value: "GitHub <notifications@github.com>" },
+                { name: "Subject", value: "CI passed" },
+                { name: "Date", value: "Thu, 24 Dec 2026 10:00:00 +0000" },
+              ],
+            },
+          }),
+          { status: 200 }
+        );
+      }
+
+      if (url.includes("/messages/m-2?")) {
+        return new Response(JSON.stringify({ id: "m-2", payload: { headers: [] } }), {
+          status: 200,
+        });
+      }
+
+      return new Response("Not found", { status: 404 });
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await fetchDryRunPreview("test-token", "is:unread", 2);
+    expect(result.matchedCount).toBe(3);
+    expect(result.samples).toHaveLength(2);
+    expect(result.samples[0]).toEqual({
+      id: "m-1",
+      from: "GitHub <notifications@github.com>",
+      subject: "CI passed",
+      date: "Thu, 24 Dec 2026 10:00:00 +0000",
+      snippet: "Build succeeded",
+    });
+    expect(result.samples[1]).toEqual({
+      id: "m-2",
+      from: "(unknown)",
+      subject: "(no subject)",
+      date: "",
+      snippet: "",
+    });
+    expect(
+      fetchedUrls.some((url) => url.includes("format=metadata") && url.includes("metadataHeaders=From"))
+    ).toBe(true);
+    expect(fetchedUrls.some((url) => url.includes("/messages/m-3"))).toBe(false);
+  });
+
+  it("returns empty samples without metadata fetches when 0 messages match", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({}), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await fetchDryRunPreview("test-token", "larger:99M");
+    expect(result.matchedCount).toBe(0);
+    expect(result.samples).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

@@ -3,6 +3,7 @@ import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import {
   AlertCircle,
   CheckCircle2,
+  Eye,
   Inbox,
   MailCheck,
   RotateCcw,
@@ -10,6 +11,7 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
+import { DryRunPanel } from "@/components/DryRunPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SAMPLE_SENDERS } from "@/data/sampleSenders";
@@ -49,9 +51,12 @@ interface UndoState {
   elapsedSec: string;
 }
 
+type PopupMode = "mark-read" | "dry-run";
+
 export function PopupApp() {
   const inExtension = useMemo(() => isExtensionRuntime(), []);
   const [liveMode, setLiveMode] = useState(false);
+  const [mode, setMode] = useState<PopupMode>("mark-read");
 
   const [clusters, setClusters] = useState<SenderCluster[]>(SAMPLE_SENDERS);
   const [category, setCategory] = useState<MailCategory>("All");
@@ -326,7 +331,46 @@ export function PopupApp() {
             )}
           </header>
 
-          {/* Dry-Run KPI Strip */}
+          {/* Mode Switcher */}
+          <nav
+            aria-label="Cleanup modes"
+            className="grid grid-cols-2 gap-1.5 border-b border-border bg-secondary/40 px-4 py-2"
+          >
+            <button
+              type="button"
+              onClick={() => setMode("mark-read")}
+              aria-pressed={mode === "mark-read"}
+              className={cn(
+                "flex items-center justify-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                mode === "mark-read"
+                  ? "border-border bg-card text-foreground shadow-sm"
+                  : "border-transparent text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <MailCheck className="h-3.5 w-3.5" />
+              <span>Mark Read</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode("dry-run")}
+              aria-pressed={mode === "dry-run"}
+              className={cn(
+                "flex items-center justify-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                mode === "dry-run"
+                  ? "border-border bg-card text-foreground shadow-sm"
+                  : "border-transparent text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <Eye className="h-3.5 w-3.5" />
+              <span>Dry-Run</span>
+            </button>
+          </nav>
+
+          {mode === "dry-run" ? (
+            <DryRunPanel inExtension={inExtension} liveMode={liveMode} />
+          ) : (
+            <>
+              {/* Dry-Run KPI Strip */}
           <section className="space-y-2.5 border-b border-border bg-secondary/40 px-4 py-3">
             <div className="grid grid-cols-2 gap-2.5">
               <div className="rounded-md border border-border bg-card px-3 py-2">
@@ -711,6 +755,8 @@ export function PopupApp() {
               <span>Reads headers and IDs only. Email bodies stay in Gmail.</span>
             </div>
           </footer>
+            </>
+          )}
         </div>
       </div>
     </MotionConfig>

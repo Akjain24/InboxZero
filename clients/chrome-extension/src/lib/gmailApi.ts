@@ -4,12 +4,32 @@ import {
   PAUSE_BETWEEN_BATCHES_MS,
   UNREAD_LABEL,
 } from "@/lib/batchPlan";
+import {
+  clampSampleLimit,
+  DEFAULT_SAMPLE_LIMIT,
+  type DryRunResult,
+  type EmailPreview,
+} from "@/lib/dryRunPlan";
 
 const GMAIL_API_BASE = "https://gmail.googleapis.com/gmail/v1/users/me";
+const PREVIEW_HEADERS = ["From", "Subject", "Date"] as const;
 
 interface ListMessagesResponse {
   messages?: Array<{ id: string }>;
   nextPageToken?: string;
+}
+
+interface MessageHeader {
+  name?: string;
+  value?: string;
+}
+
+interface MetadataMessageResponse {
+  id?: string;
+  snippet?: string;
+  payload?: {
+    headers?: MessageHeader[];
+  };
 }
 
 export interface MarkReadRunResult {
@@ -129,6 +149,75 @@ export async function executeBatchMarkRead(
   return {
     matchedCount: ids.length,
     processedCount: processed,
+    elapsedMs: Date.now() - startedAt,
+  };
+}
+
+function findHeader(headers: MessageHeader[] | undefined, name: string, fallback: string): string {
+  if (!headers) return fallback;
+  const target = name.toLowerCase();
+  for (const header of headers) {
+    if (header.name?.toLowerCase() === target && header.value && header.value.trim().length > 0) {
+      return header.value;
+    }
+  }
+  return fallback;
+}
+
+/**
+ * Read-only dry-run preview mirroring DryRunService.preview:
+ * counts matching IDs and fetches metadata headers (From, Subject, Date) for up to sampleLimit messages.
+ */
+export async function fetchDryRunPreview(
+  token: string,
+  query: string,
+  sampleLimit = DEFAULT_SAMPLE_LIMIT
+): Promise<DryRunResult> {
+  const startedAt = Date.now();
+  const cleanQuery = query.trim();
+  if (!cleanQuery) {
+    throw new Error("Cleanup query must not be empty.");
+  }
+
+  const limit = clampSampleLimit(sampleLimit);
+  const ids = await fetchAllMatchingIds(token, cleanQuery);
+
+  if (ids.length === 0 || limit === 0) {
+    return {
+      query: cleanQuery,
+      matchedCount: ids.length,
+      samples: [],
+      elapsedMs: Date.now() - startedAt,
+    };
+  }
+
+  const targetIds = ids.slice(0, limit);
+  const headerParams = PREVIEW_HEADERS.map(
+    (header) => `metadataHeaders=${encodeURIComponent(header)}`
+  ).join("&");
+
+  const samples: EmailPreview[] = await Promise.all(
+    targetIds.map(async (fallbackId) => {
+      const res = await gmailFetch(
+        token,
+        `/messages/${encodeURIComponent(fallbackId)}?format=metadata&${headerParams}`
+      );
+      const data = (await res.json()) as MetadataMessageResponse;
+      const headers = data.payload?.headers;
+      return {
+        id: data.id || fallbackId,
+        from: findHeader(headers, "From", "(unknown)"),
+        subject: findHeader(headers, "Subject", "(no subject)"),
+        date: findHeader(headers, "Date", ""),
+        snippet: data.snippet ?? "",
+      };
+    })
+  );
+
+  return {
+    query: cleanQuery,
+    matchedCount: ids.length,
+    samples,
     elapsedMs: Date.now() - startedAt,
   };
 }

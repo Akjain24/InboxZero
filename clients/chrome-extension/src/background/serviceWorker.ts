@@ -1,5 +1,5 @@
 import type { ExtensionRequest, ExtensionResponse } from "@/lib/extensionBridge";
-import { executeBatchMarkRead } from "@/lib/gmailApi";
+import { executeBatchMarkRead, fetchDryRunPreview } from "@/lib/gmailApi";
 
 async function getOAuthToken(interactive: boolean): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -56,6 +56,23 @@ chrome.runtime.onMessage.addListener(
         .then((result) => sendResponse({ ok: true, result }))
         .catch((err: unknown) => {
           const messageText = err instanceof Error ? err.message : "Cleanup failed.";
+          sendResponse({ ok: false, error: messageText });
+        });
+      return true;
+    }
+
+    if (message.type === "EXECUTE_DRY_RUN") {
+      const query = typeof message.query === "string" ? message.query.trim() : "";
+      if (!query) {
+        sendResponse({ ok: false, error: "Query is required." });
+        return false;
+      }
+
+      getOAuthToken(true)
+        .then((token) => fetchDryRunPreview(token, query, message.sampleLimit))
+        .then((dryRunResult) => sendResponse({ ok: true, dryRunResult }))
+        .catch((err: unknown) => {
+          const messageText = err instanceof Error ? err.message : "Dry-run preview failed.";
           sendResponse({ ok: false, error: messageText });
         });
       return true;
