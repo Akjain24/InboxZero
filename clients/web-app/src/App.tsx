@@ -2,6 +2,7 @@ import { MotionConfig } from "framer-motion";
 import { AgeFilterCleaner } from "@/components/AgeFilterCleaner";
 import { AttachmentFinder } from "@/components/AttachmentFinder";
 import { CategoryCleaner } from "@/components/CategoryCleaner";
+import { DryRunPreview } from "@/components/DryRunPreview";
 import { TopSendersLeaderboard } from "@/components/TopSendersLeaderboard";
 import { TrashSpamCleaner } from "@/components/TrashSpamCleaner";
 import { CleanupWorkbench } from "@/components/CleanupWorkbench";
@@ -47,6 +48,7 @@ export function App() {
           <Tabs defaultValue="workbench">
             <TabsList aria-label="InboxZero sections" className="h-auto flex-wrap">
               <TabsTrigger value="workbench">Cleanup Workbench</TabsTrigger>
+              <TabsTrigger value="dry-run">Dry-Run Preview</TabsTrigger>
               <TabsTrigger value="top-senders">Top Senders</TabsTrigger>
               <TabsTrigger value="categories">Categories</TabsTrigger>
               <TabsTrigger value="age-filter">Age Filter</TabsTrigger>
@@ -59,6 +61,10 @@ export function App() {
 
             <TabsContent value="workbench">
               <CleanupWorkbench />
+            </TabsContent>
+
+            <TabsContent value="dry-run">
+              <DryRunPreview />
             </TabsContent>
 
             <TabsContent value="top-senders">
