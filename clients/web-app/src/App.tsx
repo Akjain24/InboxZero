@@ -1,6 +1,7 @@
 import { MotionConfig } from "framer-motion";
 import { AgeFilterCleaner } from "@/components/AgeFilterCleaner";
 import { AttachmentFinder } from "@/components/AttachmentFinder";
+import { BatchAuditLedger } from "@/components/BatchAuditLedger";
 import { CategoryCleaner } from "@/components/CategoryCleaner";
 import { TopSendersLeaderboard } from "@/components/TopSendersLeaderboard";
 import { TrashSpamCleaner } from "@/components/TrashSpamCleaner";
@@ -53,6 +54,7 @@ export function App() {
               <TabsTrigger value="trash-spam">Trash &amp; Spam</TabsTrigger>
               <TabsTrigger value="attachments">Heavy Attachments</TabsTrigger>
               <TabsTrigger value="vip-shield">VIP Shield</TabsTrigger>
+              <TabsTrigger value="batch-audit">Batch Audit</TabsTrigger>
               <TabsTrigger value="privacy">Privacy & Scopes</TabsTrigger>
               <TabsTrigger value="terms">Terms</TabsTrigger>
             </TabsList>
@@ -83,6 +85,10 @@ export function App() {
 
             <TabsContent value="vip-shield">
               <VipShield />
+            </TabsContent>
+
+            <TabsContent value="batch-audit">
+              <BatchAuditLedger />
             </TabsContent>
 
             <TabsContent value="privacy">
