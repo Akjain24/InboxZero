@@ -26,6 +26,31 @@ async function getOAuthToken(interactive: boolean): Promise<string> {
   });
 }
 
+async function removeCachedOAuthToken(): Promise<void> {
+  if (!chrome.identity?.getAuthToken) {
+    return;
+  }
+
+  let token: string;
+  try {
+    token = await getOAuthToken(false);
+  } catch {
+    return;
+  }
+
+  if (typeof chrome.identity.removeCachedAuthToken === "function") {
+    await new Promise<void>((resolve, reject) => {
+      chrome.identity.removeCachedAuthToken({ token }, () => {
+        if (chrome.runtime.lastError) {
+          reject(new Error(chrome.runtime.lastError.message ?? "Failed to clear cached token."));
+          return;
+        }
+        resolve();
+      });
+    });
+  }
+}
+
 chrome.runtime.onMessage.addListener(
   (
     message: ExtensionRequest,
@@ -41,6 +66,27 @@ chrome.runtime.onMessage.addListener(
       getOAuthToken(false)
         .then(() => sendResponse({ ok: true, connected: true }))
         .catch(() => sendResponse({ ok: true, connected: false }));
+      return true;
+    }
+
+    if (message.type === "CONNECT_OAUTH") {
+      getOAuthToken(true)
+        .then(() => sendResponse({ ok: true, connected: true }))
+        .catch((err: unknown) => {
+          const messageText = err instanceof Error ? err.message : "Google OAuth failed.";
+          sendResponse({ ok: false, error: messageText });
+        });
+      return true;
+    }
+
+    if (message.type === "DISCONNECT_OAUTH") {
+      removeCachedOAuthToken()
+        .then(() => sendResponse({ ok: true, connected: false }))
+        .catch((err: unknown) => {
+          const messageText =
+            err instanceof Error ? err.message : "Failed to disconnect OAuth token.";
+          sendResponse({ ok: false, error: messageText });
+        });
       return true;
     }
 

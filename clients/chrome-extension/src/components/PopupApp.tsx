@@ -10,6 +10,10 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
+import {
+  AccountActivityPanel,
+  type AuthConnectionState,
+} from "@/components/AccountActivityPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SAMPLE_SENDERS } from "@/data/sampleSenders";
@@ -25,7 +29,20 @@ import {
   type MailCategory,
   type SenderCluster,
 } from "@/lib/batchPlan";
-import { isExtensionRuntime, runLiveMarkRead } from "@/lib/extensionBridge";
+import {
+  connectOAuth,
+  disconnectOAuth,
+  isExtensionRuntime,
+  pingOAuthConnection,
+  runLiveMarkRead,
+} from "@/lib/extensionBridge";
+import {
+  appendRunHistory,
+  clearRunHistory,
+  loadRunHistory,
+  saveRunHistory,
+  type RunHistoryEntry,
+} from "@/lib/runHistory";
 import { cn } from "@/lib/utils";
 
 const CATEGORIES: MailCategory[] = ["All", "Promotions", "Updates", "Social"];
@@ -49,9 +66,19 @@ interface UndoState {
   elapsedSec: string;
 }
 
+type PopupView = "cleanup" | "activity";
+
 export function PopupApp() {
   const inExtension = useMemo(() => isExtensionRuntime(), []);
+  const [activeView, setActiveView] = useState<PopupView>("cleanup");
   const [liveMode, setLiveMode] = useState(false);
+
+  const [authState, setAuthState] = useState<AuthConnectionState>(() =>
+    isExtensionRuntime() ? "checking" : "preview"
+  );
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [runHistory, setRunHistory] = useState<RunHistoryEntry[]>([]);
 
   const [clusters, setClusters] = useState<SenderCluster[]>(SAMPLE_SENDERS);
   const [category, setCategory] = useState<MailCategory>("All");
@@ -69,12 +96,84 @@ export function PopupApp() {
   const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    let active = true;
+    loadRunHistory().then((entries) => {
+      if (active) setRunHistory(entries);
+    });
+
+    if (inExtension) {
+      pingOAuthConnection().then((status) => {
+        if (!active) return;
+        setAuthState(status.connected ? "connected" : "disconnected");
+        if (status.error) setAuthError(status.error);
+      });
+    }
+
     return () => {
+      active = false;
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
       }
     };
-  }, []);
+  }, [inExtension]);
+
+  function recordRun(entry: Omit<RunHistoryEntry, "id" | "timestampIso">) {
+    const fullEntry: RunHistoryEntry = {
+      ...entry,
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      timestampIso: new Date().toISOString(),
+    };
+    setRunHistory((prev) => {
+      const next = appendRunHistory(prev, fullEntry);
+      void saveRunHistory(next);
+      return next;
+    });
+  }
+
+  async function handleRefreshAuth() {
+    if (!inExtension || authBusy) return;
+    setAuthBusy(true);
+    setAuthError(null);
+    const status = await pingOAuthConnection();
+    setAuthState(status.connected ? "connected" : "disconnected");
+    if (status.error) setAuthError(status.error);
+    setAuthBusy(false);
+  }
+
+  async function handleConnectOAuth() {
+    if (!inExtension || authBusy) return;
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const connected = await connectOAuth();
+      setAuthState(connected ? "connected" : "disconnected");
+    } catch (err: unknown) {
+      setAuthState("disconnected");
+      setAuthError(err instanceof Error ? err.message : "Google OAuth failed.");
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function handleDisconnectOAuth() {
+    if (!inExtension || authBusy) return;
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await disconnectOAuth();
+      setAuthState("disconnected");
+      setLiveMode(false);
+    } catch (err: unknown) {
+      setAuthError(err instanceof Error ? err.message : "Failed to clear cached token.");
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  function handleClearHistory() {
+    setRunHistory([]);
+    void clearRunHistory();
+  }
 
   const visibleClusters = useMemo(
     () => filterClusters(clusters, category, age),
@@ -194,15 +293,35 @@ export function PopupApp() {
       });
       try {
         const result = await runLiveMarkRead(liveQuery);
+        const elapsedSec = (result.elapsedMs / 1000).toFixed(1);
         setRunning(null);
+        setAuthState("connected");
         setUndoState({
           previousClusters: clusters.map((c) => ({ ...c })),
           clearedCount: result.processedCount,
-          elapsedSec: (result.elapsedMs / 1000).toFixed(1),
+          elapsedSec,
+        });
+        recordRun({
+          mode: "live",
+          query: liveQuery,
+          matchedCount: result.matchedCount,
+          processedCount: result.processedCount,
+          elapsedSec,
+          status: "completed",
         });
       } catch (err: unknown) {
+        const messageText = err instanceof Error ? err.message : "Gmail API request failed.";
         setRunning(null);
-        setErrorMessage(err instanceof Error ? err.message : "Gmail API request failed.");
+        setErrorMessage(messageText);
+        recordRun({
+          mode: "live",
+          query: liveQuery,
+          matchedCount: 0,
+          processedCount: 0,
+          elapsedSec: "0.0",
+          status: "failed",
+          error: messageText,
+        });
       }
       return;
     }
@@ -249,6 +368,14 @@ export function PopupApp() {
           previousClusters: snapshot,
           clearedCount: total,
           elapsedSec,
+        });
+        recordRun({
+          mode: "preview",
+          query: liveQuery,
+          matchedCount: total,
+          processedCount: total,
+          elapsedSec,
+          status: "completed",
         });
         timerRef.current = null;
         return;
@@ -326,6 +453,58 @@ export function PopupApp() {
             )}
           </header>
 
+          {/* View Switcher */}
+          <nav
+            aria-label="Extension views"
+            className="grid grid-cols-2 gap-1 border-b border-border bg-secondary/30 px-4 py-1.5"
+          >
+            <button
+              type="button"
+              onClick={() => setActiveView("cleanup")}
+              aria-current={activeView === "cleanup" ? "page" : undefined}
+              className={cn(
+                "rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                activeView === "cleanup"
+                  ? "border border-border bg-card text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              Cleanup
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveView("activity")}
+              aria-current={activeView === "activity" ? "page" : undefined}
+              className={cn(
+                "inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                activeView === "activity"
+                  ? "border border-border bg-card text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <span>Activity &amp; OAuth</span>
+              {runHistory.length > 0 && (
+                <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-foreground">
+                  {formatCount(runHistory.length)}
+                </span>
+              )}
+            </button>
+          </nav>
+
+          {activeView === "activity" ? (
+            <AccountActivityPanel
+              inExtension={inExtension}
+              authState={authState}
+              authBusy={authBusy}
+              authError={authError}
+              history={runHistory}
+              onRefreshAuth={handleRefreshAuth}
+              onConnectOAuth={handleConnectOAuth}
+              onDisconnectOAuth={handleDisconnectOAuth}
+              onClearHistory={handleClearHistory}
+            />
+          ) : (
+            <>
           {/* Dry-Run KPI Strip */}
           <section className="space-y-2.5 border-b border-border bg-secondary/40 px-4 py-3">
             <div className="grid grid-cols-2 gap-2.5">
@@ -711,6 +890,8 @@ export function PopupApp() {
               <span>Reads headers and IDs only. Email bodies stay in Gmail.</span>
             </div>
           </footer>
+            </>
+          )}
         </div>
       </div>
     </MotionConfig>
