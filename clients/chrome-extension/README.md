@@ -1,6 +1,6 @@
 # InboxZero Chrome Extension (Manifest V3)
 
-Popup UI and Manifest V3 service worker for bulk Gmail cleanup, modeled on `MarkReadService` and `BatchExecutionService`.
+Popup UI, Options & OAuth diagnostics page (`options.html`), and Manifest V3 service worker for bulk Gmail cleanup, modeled on `MarkReadService` and `BatchExecutionService`.
 
 ## Stack
 - React 18 + TypeScript + Vite

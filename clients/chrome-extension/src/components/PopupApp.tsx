@@ -6,6 +6,7 @@ import {
   Inbox,
   MailCheck,
   RotateCcw,
+  Settings,
   Shield,
   ShieldCheck,
   X,
@@ -25,7 +26,12 @@ import {
   type MailCategory,
   type SenderCluster,
 } from "@/lib/batchPlan";
-import { isExtensionRuntime, runLiveMarkRead } from "@/lib/extensionBridge";
+import {
+  isExtensionRuntime,
+  openExtensionOptions,
+  runLiveMarkRead,
+} from "@/lib/extensionBridge";
+import { loadExtensionSettings } from "@/lib/extensionSettings";
 import { cn } from "@/lib/utils";
 
 const CATEGORIES: MailCategory[] = ["All", "Promotions", "Updates", "Social"];
@@ -67,9 +73,22 @@ export function PopupApp() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const timerRef = useRef<number | null>(null);
+  const userTouchedDefaultsRef = useRef(false);
 
   useEffect(() => {
+    let active = true;
+    loadExtensionSettings()
+      .then((settings) => {
+        if (!active || userTouchedDefaultsRef.current) return;
+        setAge(settings.defaultAge);
+        setProtectStarred(settings.protectStarredByDefault);
+      })
+      .catch(() => {
+        // Fallback to component defaults when storage is unavailable.
+      });
+
     return () => {
+      active = false;
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
       }
@@ -302,28 +321,39 @@ export function PopupApp() {
               </div>
             </div>
 
-            {inExtension ? (
+            <div className="flex items-center gap-1.5">
+              {inExtension ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErrorMessage(null);
+                    setLiveMode((prev) => !prev);
+                  }}
+                  aria-pressed={liveMode}
+                  className={cn(
+                    "rounded-md border px-2 py-1 font-mono text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    liveMode
+                      ? "border-[#0F766E]/40 bg-[#0F766E]/10 text-[#0F766E]"
+                      : "border-border bg-secondary text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {liveMode ? "Live Gmail" : "Preview"}
+                </button>
+              ) : (
+                <Badge variant="accent" className="font-mono">
+                  Preview
+                </Badge>
+              )}
               <button
                 type="button"
-                onClick={() => {
-                  setErrorMessage(null);
-                  setLiveMode((prev) => !prev);
-                }}
-                aria-pressed={liveMode}
-                className={cn(
-                  "rounded-md border px-2 py-1 font-mono text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  liveMode
-                    ? "border-[#0F766E]/40 bg-[#0F766E]/10 text-[#0F766E]"
-                    : "border-border bg-secondary text-muted-foreground hover:text-foreground"
-                )}
+                onClick={openExtensionOptions}
+                title="Extension options"
+                aria-label="Extension options"
+                className="rounded-md border border-border bg-card p-1 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                {liveMode ? "Live Gmail" : "Preview"}
+                <Settings className="h-3.5 w-3.5" />
               </button>
-            ) : (
-              <Badge variant="accent" className="font-mono">
-                Preview
-              </Badge>
-            )}
+            </div>
           </header>
 
           {/* Dry-Run KPI Strip */}
@@ -412,6 +442,7 @@ export function PopupApp() {
                     key={opt.value}
                     type="button"
                     onClick={() => {
+                      userTouchedDefaultsRef.current = true;
                       setConfirming(false);
                       setAge(opt.value);
                     }}
@@ -431,7 +462,10 @@ export function PopupApp() {
                 <input
                   type="checkbox"
                   checked={protectStarred}
-                  onChange={(e) => setProtectStarred(e.target.checked)}
+                  onChange={(e) => {
+                    userTouchedDefaultsRef.current = true;
+                    setProtectStarred(e.target.checked);
+                  }}
                   className="h-3.5 w-3.5 rounded border-border accent-[#0F766E]"
                 />
                 <span>Skip starred</span>

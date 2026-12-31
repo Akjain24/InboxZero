@@ -17,6 +17,40 @@ export function isExtensionRuntime(): boolean {
   );
 }
 
+export async function pingExtensionConnection(): Promise<{
+  inExtension: boolean;
+  connected: boolean;
+}> {
+  if (!isExtensionRuntime()) {
+    return { inExtension: false, connected: false };
+  }
+
+  const response = (await chrome.runtime.sendMessage({
+    type: "PING",
+  } satisfies ExtensionRequest)) as ExtensionResponse | undefined;
+
+  if (!response || !response.ok || !("connected" in response)) {
+    return { inExtension: true, connected: false };
+  }
+
+  return { inExtension: true, connected: response.connected };
+}
+
+export function openExtensionOptions(): void {
+  if (
+    typeof chrome !== "undefined" &&
+    typeof chrome.runtime !== "undefined" &&
+    typeof chrome.runtime.openOptionsPage === "function"
+  ) {
+    chrome.runtime.openOptionsPage();
+    return;
+  }
+
+  if (typeof window !== "undefined") {
+    window.open("./options.html", "_blank", "noopener,noreferrer");
+  }
+}
+
 export async function runLiveMarkRead(query: string): Promise<MarkReadRunResult> {
   if (!isExtensionRuntime()) {
     throw new Error("Chrome extension runtime is unavailable in standalone browser preview.");

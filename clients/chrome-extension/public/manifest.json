@@ -9,6 +9,10 @@
     "default_popup": "index.html",
     "default_title": "InboxZero"
   },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
   "background": {
     "service_worker": "background.js",
     "type": "module"
