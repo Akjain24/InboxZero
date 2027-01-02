@@ -1,7 +1,9 @@
+import { useState } from "react";
 import { MotionConfig } from "framer-motion";
 import { AgeFilterCleaner } from "@/components/AgeFilterCleaner";
 import { AttachmentFinder } from "@/components/AttachmentFinder";
 import { CategoryCleaner } from "@/components/CategoryCleaner";
+import { InboxOverview } from "@/components/InboxOverview";
 import { TopSendersLeaderboard } from "@/components/TopSendersLeaderboard";
 import { TrashSpamCleaner } from "@/components/TrashSpamCleaner";
 import { CleanupWorkbench } from "@/components/CleanupWorkbench";
@@ -10,6 +12,8 @@ import { VipShield } from "@/components/VipShield";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 export function App() {
+  const [activeTab, setActiveTab] = useState<string>("overview");
+
   return (
     <MotionConfig reducedMotion="user">
       <div className="min-h-screen bg-background text-foreground">
@@ -44,8 +48,9 @@ export function App() {
         </header>
 
         <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-          <Tabs defaultValue="workbench">
+          <Tabs value={activeTab} onValueChange={setActiveTab}>
             <TabsList aria-label="InboxZero sections" className="h-auto flex-wrap">
+              <TabsTrigger value="overview">Overview</TabsTrigger>
               <TabsTrigger value="workbench">Cleanup Workbench</TabsTrigger>
               <TabsTrigger value="top-senders">Top Senders</TabsTrigger>
               <TabsTrigger value="categories">Categories</TabsTrigger>
@@ -56,6 +61,10 @@ export function App() {
               <TabsTrigger value="privacy">Privacy & Scopes</TabsTrigger>
               <TabsTrigger value="terms">Terms</TabsTrigger>
             </TabsList>
+
+            <TabsContent value="overview">
+              <InboxOverview onOpenTab={setActiveTab} />
+            </TabsContent>
 
             <TabsContent value="workbench">
               <CleanupWorkbench />
